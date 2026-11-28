@@ -19,7 +19,17 @@ public record ExResult(
     VimEvent? Event = null,
     bool TextModified = false,
     CursorPosition? RestoredCursor = null,
-    bool BufferRestored = false);
+    bool BufferRestored = false)
+{
+    /// <summary>Where the cursor goes after the command (Vim: last changed line, line after a delete, …).</summary>
+    public CursorPosition? Cursor { get; init; }
+
+    /// <summary>More events after <see cref="Event"/>, in order (e.g. :wq = save then close).</summary>
+    public IReadOnlyList<VimEvent>? Events { get; init; }
+
+    /// <summary>Work the engine continues interactively (e.g. a :s///c confirmation session).</summary>
+    public object? Continuation { get; init; }
+}
 
 public class ExCommandProcessor
 {
@@ -38,6 +48,15 @@ public class ExCommandProcessor
     private readonly ExCommands.SubstituteCommands _substituteCommands;
     private readonly ExCommands.ScriptingCommands _scriptingCommands;
     private readonly ExCommands.RegisterMarkCommands _registerMarkCommands;
+    private readonly ExCommands.LineEditCommands _lineEditCommands;
+    private readonly ExCommands.BufferWindowCommands _bufferWindowCommands;
+    private readonly ExCommands.ArgListCommands _argListCommands;
+    private readonly Dictionary<string, string> _variables;
+    private readonly List<string> _messages = [];
+    private string? _previousWorkingDirectory;
+    private string? _lastShellCommand;
+    private int _userCommandDepth;
+    private Func<string, CursorPosition, ExResult>? _nestedExecute;
     private readonly List<string> _history = [];
     private int _historyIndex = -1;
     private readonly List<string> _searchHistory = [];
@@ -68,15 +87,22 @@ public class ExCommandProcessor
         _lspCommands = new ExCommands.LspCommands(
             lspServerAdmin,
             formatterRegistry ?? new FormatterRegistry());
-        _fileOpsCommands = new ExCommands.FileOpsCommands(bufferManager, options);
-        _rangeResolver = new ExCommands.RangeResolver(markManager);
+        _rangeResolver = new ExCommands.RangeResolver(markManager, () => bufferManager.Current.Text, options,
+            () => _searchHistory.Count > 0 ? _searchHistory[0] : "", () => _substituteCommands!.LastPattern);
+        _fileOpsCommands = new ExCommands.FileOpsCommands(bufferManager, options, _rangeResolver,
+            () => Workbench, () => EffectiveWorkingDirectory);
         _substituteCommands = new ExCommands.SubstituteCommands(bufferManager, options, _rangeResolver,
             () => _searchHistory.Count > 0 ? _searchHistory[0] : "", AddSearchHistory);
+        _variables = variables ?? new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         _scriptingCommands = new ExCommands.ScriptingCommands(bufferManager,
-            variables ?? new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase),
+            _variables,
             functions ?? new Dictionary<string, VimFunctionDefinition>(StringComparer.OrdinalIgnoreCase),
-            Execute, ExecuteNoHistory);
+            (c, p) => (NestedExecute ?? Execute)(c, p), (c, p) => (NestedExecute ?? ExecuteNoHistory)(c, p));
+        _substituteCommands.Evaluate = expr => _scriptingCommands.Evaluate(expr);
         _registerMarkCommands = new ExCommands.RegisterMarkCommands(bufferManager, markManager, registerManager, _rangeResolver);
+        _lineEditCommands = new ExCommands.LineEditCommands(bufferManager, options, markManager, registerManager, _rangeResolver);
+        _bufferWindowCommands = new ExCommands.BufferWindowCommands(bufferManager, () => Workbench);
+        _argListCommands = new ExCommands.ArgListCommands(bufferManager, () => Workbench, () => EffectiveWorkingDirectory);
         _commandRegistry = commandRegistry ?? new EditorCommandRegistry();
         _services = services;
     }
@@ -85,6 +111,58 @@ public class ExCommandProcessor
     public IReadOnlyList<string> CommandHistory => _history.AsReadOnly();
     public IReadOnlyList<string> SearchHistory  => _searchHistory.AsReadOnly();
     public EditorCommandRegistry CommandRegistry => _commandRegistry;
+
+    /// <summary>
+    /// Runs one Ex line with everything the engine adds (:normal, config commands, | splitting).
+    /// The engine sets it; :g, :execute, :bufdo, user commands and | sequences go through it.
+    /// </summary>
+    public Func<string, CursorPosition, ExResult>? NestedExecute
+    {
+        get => _nestedExecute;
+        set
+        {
+            _nestedExecute = value;
+            _substituteCommands.NestedExecute = value;
+        }
+    }
+
+    /// <summary>The host's buffer list (Loomo: its editor tabs). Null = the engine's own buffers.</summary>
+    public IEditorWorkbench? Workbench { get; set; }
+
+    /// <summary>
+    /// :cd / :pwd — the editor's working directory (base for relative paths in :e :w :r :args :!).
+    /// Null until set: then the folder of the current file, else the process directory. The process
+    /// directory itself is never changed.
+    /// </summary>
+    public string? WorkingDirectory { get; set; }
+
+    public string? EffectiveWorkingDirectory =>
+        WorkingDirectory
+        ?? (_bufferManager.Current.FilePath is { } fp ? Path.GetDirectoryName(fp) : null);
+
+    /// <summary>:highlight overrides. The engine passes the config's table.</summary>
+    public HighlightTable Highlights { get; set; } = new();
+
+    /// <summary>:command definitions. The engine passes the config's table.</summary>
+    public ExCommands.UserCommands UserCommands { get; set; } = new();
+
+    /// <summary>Current file type for ":set ft?" (the host's syntax language).</summary>
+    public Func<string?>? FileTypeProvider { get; set; }
+
+    /// <summary>The last :s pattern (for the \&amp; address).</summary>
+    public string LastSubstitutePattern => _substituteCommands.LastPattern;
+
+    public ExCommands.ArgListCommands ArgList => _argListCommands;
+
+    /// <summary>Messages shown so far (:messages). The engine adds every status message.</summary>
+    public IReadOnlyList<string> MessageHistory => _messages;
+
+    public void AddMessage(string message)
+    {
+        if (string.IsNullOrWhiteSpace(message)) return;
+        _messages.Add(message);
+        if (_messages.Count > 200) _messages.RemoveAt(0);
+    }
 
     /// <summary>
     /// Executes a host-registered command, including asynchronous registrations, from a raw Ex line.
@@ -101,52 +179,41 @@ public class ExCommandProcessor
 
     public IReadOnlyDictionary<int, string> GetSubstitutePreview(string cmdLine, CursorPosition cursor)
     {
+        var empty = new Dictionary<int, string>();
         if (!_options.IncCommand)
-            return new Dictionary<int, string>();
+            return empty;
 
-        var cmd = cmdLine.Trim();
-        if (string.IsNullOrEmpty(cmd))
-            return new Dictionary<int, string>();
+        var (_, stripped) = ExCommands.ExCommandLine.ParseModifiers(cmdLine.Trim());
+        if (string.IsNullOrEmpty(stripped))
+            return empty;
 
-        TryScanRangePrefix(cmd, out var range, out var cmdStart);
+        TryScanRangePrefix(stripped, out var range, out var cmdStart);
+        var cmd = stripped[cmdStart..].Trim();
+        if (!ExCommands.SubstituteCommands.TryParseSubstitute(cmd, out var spec, out _) || spec?.Replacement == null)
+            return empty;
 
-        cmd = cmd[cmdStart..].Trim();
-        if (cmd.Length < 3 || cmd[0] != 's' || cmd[1] is not ('/' or '!'))
-            return new Dictionary<int, string>();
-
-        char sep = cmd[1];
-        var parts = cmd[2..].Split(sep);
-        if (parts.Length < 2)
-            return new Dictionary<int, string>();
-
-        string pattern = parts[0];
+        string pattern = string.IsNullOrEmpty(spec.Pattern) ? (_searchHistory.Count > 0 ? _searchHistory[0] : "") : spec.Pattern;
         if (string.IsNullOrEmpty(pattern))
-            pattern = _searchHistory.Count > 0 ? _searchHistory[0] : "";
-        if (string.IsNullOrEmpty(pattern))
-            return new Dictionary<int, string>();
-        string replacement = parts.Length > 1 ? parts[1] : "";
-        string flags = parts.Length > 2 ? parts[2] : "";
+            return empty;
 
-        bool global = flags.Contains('g');
-        bool ignoreCase = flags.Contains('i') || (!flags.Contains('I') && _options.IgnoreCase);
-        var regex = TryBuildRegex(pattern, ignoreCase, out _);
+        bool global = spec.Flags.Contains('g');
+        bool ignoreCase = spec.Flags.Contains('i') || (!spec.Flags.Contains('I') && _options.IgnoreCase);
+        var regex = ExCommands.RangeResolver.TryBuildRegex(pattern, ignoreCase, out _, _options.SmartCase && !spec.Flags.Contains('i'));
         if (regex == null)
-            return new Dictionary<int, string>();
+            return empty;
+        var replacement = new ExCommands.VimReplacement(spec.Replacement, _substituteCommands.LastReplacement);
 
         var buf = _bufferManager.Current.Text;
-        int startLine = 0, endLine = buf.LineCount - 1;
-        ResolveRange(range, cursor, buf.LineCount, ref startLine, ref endLine);
-        startLine = Math.Clamp(startLine, 0, Math.Max(0, buf.LineCount - 1));
-        endLine = Math.Clamp(endLine, startLine, Math.Max(0, buf.LineCount - 1));
+        if (!_rangeResolver.TryResolve(range, cursor, out var startLine, out var endLine, out _, out _))
+            return empty;
 
         var preview = new Dictionary<int, string>();
         for (int l = startLine; l <= endLine && l < buf.LineCount; l++)
         {
             var line = buf.GetLine(l);
-            var newLine = global
-                ? regex.Replace(line, replacement)
-                : regex.Replace(line, replacement, 1);
-            if (newLine != line)
+            int hits = 0;
+            var newLine = regex.Replace(line, m => { hits++; return replacement.Expand(m); }, global ? -1 : 1);
+            if (hits > 0 && newLine != line)
                 preview[l] = newLine;
         }
 
@@ -216,32 +283,71 @@ public class ExCommandProcessor
 
     public ExResult Execute(string cmdLine, CursorPosition cursor)
     {
-        var rawCommand = cmdLine;
         if (_suppressHistory == 0)
             AddHistory(cmdLine);
-        var cmd = cmdLine.Trim();
-        if (string.IsNullOrEmpty(cmd)) return new ExResult(true);
 
-        // Range prefix: %, number, ., or a mark reference ('x), and combinations
-        // thereof separated by a comma (e.g. '<,'>  'a,'b  'a,5  .,'b).
-        var parsed = ParseExtensionCommand(cmdLine);
+        // :cmd1 | cmd2 — 順に実行する（:g :normal :! などは | まで引数として食う）
+        var parts = ExCommands.ExCommandLine.SplitBar(cmdLine);
+        if (parts.Count > 1)
+            return ExecuteSequence(parts, cursor);
+        return ExecuteSingle(cmdLine, cursor);
+    }
+
+    private ExResult ExecuteSequence(IReadOnlyList<string> parts, CursorPosition cursor)
+    {
+        var events = new List<VimEvent>();
+        string? message = null;
+        bool modified = false;
+        CursorPosition? finalCursor = null;
+        var run = NestedExecute ?? ExecuteNoHistory;
+        foreach (var part in parts)
+        {
+            if (part.Trim().Length == 0) continue;
+            var res = run(part, finalCursor ?? cursor);
+            if (res.Event != null) events.Add(res.Event);
+            if (res.Events != null) events.AddRange(res.Events);
+            modified |= res.TextModified;
+            if (res.Cursor != null) finalCursor = res.Cursor;
+            if (res.Message != null) message = res.Message;
+            if (!res.Success)
+                return new ExResult(false, res.Message, TextModified: modified) { Events = events, Cursor = finalCursor };
+        }
+        return new ExResult(true, message, TextModified: modified) { Events = events, Cursor = finalCursor };
+    }
+
+    private ExResult ExecuteSingle(string cmdLine, CursorPosition cursor)
+    {
+        var rawCommand = cmdLine;
+        var (modifiers, stripped) = ExCommands.ExCommandLine.ParseModifiers(cmdLine.Trim());
+        var cmd = stripped.Trim();
+        if (string.IsNullOrEmpty(cmd) || cmd.StartsWith('"')) return new ExResult(true);
+
+        // Range prefix: %, number, ., $, a mark ('x), /pat/, ?pat?, \/ \? \&, +N -N, joined by , or ;
+        var parsed = ParseExtensionCommand(cmd);
         cmd = parsed.Command;
         var range = parsed.Range;
 
-        // :行番号（:5・:$・:.+3・:'a）——範囲だけでコマンドが無いのは、その行（範囲の最後の行）へ移ること。
-        // 範囲の剥がしを入れたときから :5 の数字まで範囲として剥がされ、「Not an editor command」になっていた。
+        // :行番号（:5・:$・:.+3・:'a・:/foo/）——範囲だけでコマンドが無いのは、その行（範囲の最後の行）へ移ること。
+        // 範囲の外（:999）は最後の行へ寄せる（Vim と同じ）。マークが無い・見つからないはエラー。
         if (cmd.Length == 0 && range.Length > 0)
         {
-            var (_, _, target) = ResolveRangeClamped(range, cursor);
-            return new ExResult(true, null, VimEvent.CursorMoved(new CursorPosition(target, 0)));
+            if (!_rangeResolver.TryResolve(range, cursor, out _, out var target, out var gotoError, out _, clamp: true))
+                return new ExResult(false, gotoError);
+            var line = _bufferManager.Current.Text.GetLine(target);
+            return new ExResult(true, null, VimEvent.CursorMoved(new CursorPosition(target, ExCommands.SubstituteCommands.FirstNonBlank(line))));
         }
-        if (cmd == "$" && range.Length == 0)   // :$ は範囲の読み取りに乗らない（$ 単独を範囲と見ない）
-            return new ExResult(true, null, VimEvent.CursorMoved(
-                new CursorPosition(Math.Max(0, _bufferManager.Current.Text.LineCount - 1), 0)));
 
-        // :q/:quit/:wq/:w/:write/:e/:edit — see ExCommands/FileOpsCommands.cs
-        if (_fileOpsCommands.TryHandle(cmd, out var fileOpsResult))
+        // :command / :delcommand / :comclear
+        if (IsCommandDefinition(cmd) && UserCommands.TryHandleDefinition(cmd, out var defineResult))
+            return defineResult;
+
+        // :q :wq :x :qa :wqa :w :wa :up :sav :r :e :ene :f :close — see ExCommands/FileOpsCommands.cs
+        if (_fileOpsCommands.TryHandle(cmd, range, cursor, out var fileOpsResult))
             return fileOpsResult;
+
+        // :setf[iletype] {type}  :set ft={type}  :filetype …
+        if (TryHandleFileType(cmd, out var fileTypeResult))
+            return fileTypeResult;
 
         // :set
         if (cmd.StartsWith("set ") || cmd == "set")
@@ -277,19 +383,22 @@ public class ExCommandProcessor
             return new ExResult(true);
         }
 
-        // Buffer commands
-        if (cmd == "bn" || cmd == "bnext") { _bufferManager.GoToNext(); return new ExResult(true); }
-        if (cmd == "bp" || cmd == "bprev") { _bufferManager.GoToPrev(); return new ExResult(true); }
-        if (cmd.StartsWith("b ") && int.TryParse(cmd[2..].Trim(), out var bNum))
+        // :hi[ghlight]
+        var hi = Regex.Match(cmd, @"^hi(?:g|gh|ghl|ghli|ghlig|ghligh|ghlight)?(?<bang>!)?(?:\s+(?<args>.*))?$");
+        if (hi.Success)
         {
-            _bufferManager.GoTo(bNum - 1);
-            return new ExResult(true);
+            var listing = Highlights.Execute(hi.Groups["args"].Value, hi.Groups["bang"].Success, out var hiError, out var changed);
+            if (hiError != null) return new ExResult(false, hiError);
+            return new ExResult(true, listing, changed != null ? VimEvent.HighlightChanged(changed) : null);
         }
-        if (cmd == "bd" || cmd == "bdelete")
-        {
-            _bufferManager.CloseBuffer();
-            return new ExResult(true);
-        }
+
+        // :ls :b :bn :bp :bf :bl :bd :badd :only :wincmd :resize — see ExCommands/BufferWindowCommands.cs
+        if (_bufferWindowCommands.TryHandle(cmd, range, modifiers.Vertical, out var bufferResult))
+            return bufferResult;
+
+        // :args :next :prev :first :last :argadd :argdelete :argdo — see ExCommands/ArgListCommands.cs
+        if (_argListCommands.TryHandle(cmd, range, sub => (NestedExecute ?? ExecuteNoHistory)(sub, CursorPosition.Zero), out var argResult))
+            return argResult;
 
         // :nmap :imap :vmap :nnoremap :inoremap :vnoremap (with args — silently accept, already handled by VimConfig)
         if (cmd.StartsWith("nmap ") || cmd.StartsWith("nnoremap ") ||
@@ -342,7 +451,7 @@ public class ExCommandProcessor
         }
         if (cmd is "tabn" or "tabnext")
             return new ExResult(true, null, VimEvent.NextTabRequested());
-        if (cmd is "tabp" or "tabprev" or "tabprevious")
+        if (cmd is "tabp" or "tabprev" or "tabprevious" or "tabN" or "tabNext")
             return new ExResult(true, null, VimEvent.PrevTabRequested());
         if (cmd is "tabc" or "tabclose")
             return new ExResult(true, null, VimEvent.CloseTabRequested(false));
@@ -353,7 +462,8 @@ public class ExCommandProcessor
         (int Start, int End)? formatRange = null;
         if (range.Length > 0 && cmd is "Format" or "format")
         {
-            var (_, fmtStart, fmtEnd) = ResolveRangeClamped(range, cursor);
+            if (!_rangeResolver.TryResolve(range, cursor, out var fmtStart, out var fmtEnd, out var fmtError, out _))
+                return new ExResult(false, fmtError);
             formatRange = (fmtStart, fmtEnd);
         }
         if (_lspCommands.TryHandle(cmd, out var lspSimpleResult, formatRange))
@@ -364,32 +474,38 @@ public class ExCommandProcessor
             return gitResult;
 
         // Quickfix commands
-        if (cmd is "copen" or "cope" or "clist" or "cl")
+        if (cmd is "copen" or "cope" or "clist" or "cl" or "cw" or "cwindow")
             return new ExResult(true, null, VimEvent.QuickfixOpen());
         if (cmd is "cclose" or "ccl")
             return new ExResult(true, null, VimEvent.QuickfixClose());
         if (TryParseQuickfixNav(cmd, "cn", "cnext", out var cnCount))
             return new ExResult(true, null, VimEvent.QuickfixNext(ApplyRangeCount(range, cnCount)));
         if (TryParseQuickfixNav(cmd, "cp", "cprev", out var cpCount) ||
-            TryParseQuickfixNav(cmd, "cp", "cprevious", out cpCount))
+            TryParseQuickfixNav(cmd, "cp", "cprevious", out cpCount) ||
+            TryParseQuickfixNav(cmd, "cN", "cNext", out cpCount))
             return new ExResult(true, null, VimEvent.QuickfixPrev(ApplyRangeCount(range, cpCount)));
-        if (TryParseQuickfixGoto(cmd, out var ccIndex))
+        if (TryParseQuickfixGoto(cmd, range, out var ccIndex))
             return new ExResult(true, null, VimEvent.QuickfixGoto(ccIndex));
 
         // Location list commands
-        if (cmd is "lopen" or "lope" or "llist" or "lli")
+        if (cmd is "lopen" or "lope" or "llist" or "lli" or "lw" or "lwindow")
             return new ExResult(true, null, VimEvent.LocationListOpen());
         if (cmd is "lclose" or "lcl")
             return new ExResult(true, null, VimEvent.LocationListClose());
-        if (TryParseQuickfixNav(cmd, "ln", "lnext", out var lnCount))
+        if (TryParseQuickfixNav(cmd, "lne", "lnext", out var lnCount) || TryParseQuickfixNav(cmd, "ln", "lnext", out lnCount))
             return new ExResult(true, null, VimEvent.LocationListNext(ApplyRangeCount(range, lnCount)));
         if (TryParseQuickfixNav(cmd, "lp", "lprev", out var lpCount) ||
-            TryParseQuickfixNav(cmd, "lp", "lprevious", out lpCount))
+            TryParseQuickfixNav(cmd, "lp", "lprevious", out lpCount) ||
+            TryParseQuickfixNav(cmd, "lN", "lNext", out lpCount))
             return new ExResult(true, null, VimEvent.LocationListPrev(ApplyRangeCount(range, lpCount)));
-        if (TryParseLocationListGoto(cmd, out var llIndex))
+        if (TryParseLocationListGoto(cmd, range, out var llIndex))
             return new ExResult(true, null, VimEvent.LocationListGoto(llIndex));
 
-        // :split [file] :vsplit [file]
+        // :cfirst :clast :cnfile :cpfile :colder :cnewer :cdo :cfdo（l 版も）、:lvimgrep — see ExCommands/ListCommands.cs
+        if (ExCommands.ListCommands.TryHandle(cmd, range, out var listResult))
+            return listResult;
+
+        // :split [file] :vsplit [file]（:vertical split も縦）
         if (cmd == "split" || cmd == "sp" || cmd == "new" ||
             cmd.StartsWith("split ") || cmd.StartsWith("sp ") || cmd.StartsWith("new "))
         {
@@ -397,7 +513,7 @@ public class ExCommandProcessor
                      : cmd.StartsWith("sp ", StringComparison.Ordinal)    ? cmd[3..].Trim()
                      : cmd.StartsWith("new ", StringComparison.Ordinal)   ? cmd[4..].Trim()
                      : null;
-            return new ExResult(true, null, VimEvent.SplitRequested(false,
+            return new ExResult(true, null, VimEvent.SplitRequested(modifiers.Vertical,
                 string.IsNullOrWhiteSpace(path) ? null : path));
         }
         if (cmd == "vsplit" || cmd == "vs" || cmd == "vnew" ||
@@ -419,9 +535,11 @@ public class ExCommandProcessor
             ParseGrepPattern(rest, out var gpat, out var gglob, out var gic);
             return new ExResult(true, null, VimEvent.GrepRequested(gpat, gglob, gic));
         }
-        if (cmd.StartsWith("vimgrep") && (cmd.Length == 7 || cmd[7] is ' ' or '!'))
+        if ((cmd.StartsWith("vimgrep") && (cmd.Length == 7 || cmd[7] is ' ' or '!')) ||
+            (cmd.StartsWith("vim") && cmd.Length > 3 && cmd[3] is ' ' or '!'))
         {
-            var rest = cmd.Length > 7 ? cmd[7..].TrimStart('!').Trim() : "";
+            var verbLength = cmd.StartsWith("vimgrep", StringComparison.Ordinal) ? 7 : 3;
+            var rest = cmd.Length > verbLength ? cmd[verbLength..].TrimStart('!').Trim() : "";
             if (string.IsNullOrEmpty(rest)) return new ExResult(false, "E471: Argument required");
             ParseVimgrepPattern(rest, out var vpat, out var vglob, out var vic);
             return new ExResult(true, null, VimEvent.GrepRequested(vpat, vglob, vic));
@@ -445,35 +563,31 @@ public class ExCommandProcessor
             return new ExResult(true, null, VimEvent.QuickfixReplaceRequested(rest));
         }
 
-        // :s/:g/:v/:global/:vglobal — see ExCommands/SubstituteCommands.cs
+        // :s / :& / :&& / :~ / :g / :v / :sort / :retab — see ExCommands/SubstituteCommands.cs
         if (_substituteCommands.TryHandle(cmd, range, cursor, out var substituteResult))
             return substituteResult;
 
-        // :[range]!{cmd}  — with range: filter lines; without range: run command and show output
+        // :d :y :pu :j :> :< :p :# :nu :l :k :mark :m :t :co := — see ExCommands/LineEditCommands.cs
+        if (_lineEditCommands.TryHandle(cmd, range, cursor, out var lineEditResult))
+            return lineEditResult;
+
+        // :[range]!{cmd} — 範囲ありは行をコマンドに通して置き換え、範囲なしは実行して出力を見せる。
+        // 実行は UI スレッドの外（コントロールがワーカーで走らせ、CompleteShellCommand で戻す）。:!! は前回のコマンド。
         if (cmd.StartsWith('!') && cmd.Length > 1)
         {
             var shellCmd = cmd[1..].Trim();
-            if (string.IsNullOrEmpty(shellCmd)) return new ExResult(false, "No command");
+            if (shellCmd.StartsWith('!')) shellCmd = (_lastShellCommand ?? "") + shellCmd[1..];
+            if (string.IsNullOrEmpty(shellCmd)) return new ExResult(false, "E34: No previous command");
+            _lastShellCommand = shellCmd;
+            var text = _bufferManager.Current.Text;
             if (string.IsNullOrEmpty(range))
-            {
-                var (output, err) = RunShellCommand(shellCmd, null);
-                if (err != null) return new ExResult(false, err);
-                var preview = output.Split(NewlineSeparators, StringSplitOptions.None)[0];
-                return new ExResult(true, preview.Length > 80 ? preview[..80] + "…" : preview);
-            }
-            var buf2 = _bufferManager.Current.Text;
-            int filterStart = 0, filterEnd = buf2.LineCount - 1;
-            ResolveRange(range, cursor, buf2.LineCount, ref filterStart, ref filterEnd);
-            return ExecuteShellFilter(shellCmd, filterStart, filterEnd);
-        }
-
-        // :read !{cmd}  — insert shell command output after current line
-        if (cmd.StartsWith("read !") || cmd.StartsWith("r !"))
-        {
-            var offset = cmd.StartsWith("read !") ? 6 : 3;
-            var shellCmd = cmd[offset..].Trim();
-            if (string.IsNullOrEmpty(shellCmd)) return new ExResult(false, "No command");
-            return ExecuteReadShell(shellCmd, cursor);
+                return new ExResult(true, null, VimEvent.ShellCommandRequested(new ShellCommandRequest(
+                    shellCmd, ShellCommandMode.Show, cursor.Line, cursor.Line, null, text.Version, EffectiveWorkingDirectory, _bufferManager.Current.Id)));
+            if (!_rangeResolver.TryResolve(range, cursor, out var filterStart, out var filterEnd, out var filterError, out _))
+                return new ExResult(false, filterError);
+            var input = string.Join("\n", text.GetLines(filterStart, filterEnd)) + "\n";
+            return new ExResult(true, null, VimEvent.ShellCommandRequested(new ShellCommandRequest(
+                shellCmd, ShellCommandMode.Filter, filterStart, filterEnd, input, text.Version, EffectiveWorkingDirectory, _bufferManager.Current.Id)));
         }
 
         // :preview  :mdpreview
@@ -519,11 +633,15 @@ public class ExCommandProcessor
             return new ExResult(true, null, VimEvent.TerminalRequested(rest?.Length > 0 ? rest : null));
         }
 
-        // :mksession [file]  :mks [file]
-        if (cmd.StartsWith("mksession") || cmd.StartsWith("mks"))
+        // :mksession[!] [file]  :mks[!] [file]
+        var mks = Regex.Match(cmd, @"^mks(?:e|es|ess|essi|essio|ession)?(?<bang>!)?(?:\s+(?<file>.*))?$");
+        if (mks.Success)
         {
-            var rest = cmd.StartsWith("mksession") ? cmd[9..].Trim() : cmd[3..].Trim();
-            var path = rest.Length > 0 ? rest : "Session.vim";
+            var path = mks.Groups["file"].Value.Trim();
+            if (path.Length == 0) path = "Session.vim";
+            if (!Path.IsPathRooted(path)) path = Path.GetFullPath(Path.Combine(EffectiveWorkingDirectory ?? Directory.GetCurrentDirectory(), path));
+            if (!mks.Groups["bang"].Success && File.Exists(path))
+                return new ExResult(false, $"E189: \"{path}\" exists (add ! to override)");
             return new ExResult(true, null, VimEvent.MkSessionRequested(path));
         }
 
@@ -531,13 +649,28 @@ public class ExCommandProcessor
         if (cmd.StartsWith("source ") || cmd.StartsWith("so ") || cmd == "source" || cmd == "so")
         {
             var rest = cmd.Contains(' ') ? cmd[(cmd.IndexOf(' ') + 1)..].Trim() : "";
-            if (rest.Length == 0) return new ExResult(false, "E476: Invalid command");
+            if (rest.Length == 0) return new ExResult(false, "E471: Argument required");
+            if (!Path.IsPathRooted(rest) && !rest.StartsWith('~'))
+                rest = Path.GetFullPath(Path.Combine(EffectiveWorkingDirectory ?? Directory.GetCurrentDirectory(), rest));
             return new ExResult(true, null, VimEvent.SourceRequested(rest));
         }
 
         // :scriptnames — list sourced vim scripts in load order
         if (cmd == "scriptnames" || cmd == "script")
             return new ExResult(true, FormatScriptNames());
+
+        // :unlet[!] {var} …
+        var unlet = Regex.Match(cmd, @"^unl(?:e|et)?(?<bang>!)?\s+(?<vars>.+)$");
+        if (unlet.Success)
+        {
+            foreach (var name in unlet.Groups["vars"].Value.Split(' ', StringSplitOptions.RemoveEmptyEntries))
+            {
+                var key = name.StartsWith("g:", StringComparison.Ordinal) ? name[2..] : name;
+                if (!_variables.Remove(key) && !_variables.Remove(name) && !unlet.Groups["bang"].Success)
+                    return new ExResult(false, $"E108: No such variable: \"{name}\"");
+            }
+            return new ExResult(true);
+        }
 
         // :call/:function/:if/:for (interactive stubs; real evaluation happens in ScriptingCommands) — see ExCommands/ScriptingCommands.cs
         if (_scriptingCommands.TryHandle(cmd, cursor, out var scriptingResult))
@@ -548,61 +681,56 @@ public class ExCommandProcessor
             return new ExResult(true, _markManager.FormatChangeList());
 
         // :undolist — display the current linear undo/redo history
-        if (cmd == "undolist")
+        if (cmd == "undolist" || cmd == "undol")
             return new ExResult(true, _bufferManager.Current.Undo.FormatUndoList());
 
         // :undo — single undo step (like normal-mode `u`); :undo {N} — jump to change N
         // (searches the current undo stack, the current redo stack, then archived branches).
-        if (cmd == "undo" || cmd.StartsWith("undo "))
+        if (cmd == "undo" || cmd == "u" || cmd == "un" || cmd.StartsWith("undo ") || cmd.StartsWith("u "))
         {
             var space = cmd.IndexOf(' ');
             var argument = space >= 0 ? cmd[(space + 1)..].Trim() : "";
             return ExecuteUndoCommand(argument, cursor);
         }
 
+        // :red[o] — one redo step (like Ctrl-R)
+        if (cmd is "red" or "redo")
+        {
+            var vbuf = _bufferManager.Current;
+            var state = vbuf.Undo.Redo(vbuf.Text, cursor);
+            if (state == null) return new ExResult(true, "Already at newest change");
+            return new ExResult(true, "1 change redone", RestoredCursor: state.Cursor, BufferRestored: true);
+        }
+
         // :earlier {N}[s|m|h] / :later {N}[s|m|h]
-        if (cmd == "earlier" || cmd.StartsWith("earlier ") ||
-            cmd == "later"   || cmd.StartsWith("later "))
+        if (cmd == "earlier" || cmd.StartsWith("earlier ") || cmd == "ea" || cmd.StartsWith("ea ") ||
+            cmd == "later"   || cmd.StartsWith("later ") || cmd == "lat" || cmd.StartsWith("lat "))
         {
             var space = cmd.IndexOf(' ');
             var verb = space >= 0 ? cmd[..space] : cmd;
-            var argument = space >= 0 ? cmd[(space + 1)..].Trim() : "";
+            verb = verb.StartsWith("ea", StringComparison.Ordinal) ? "earlier" : "later";
+            var argument = space >= 0 ? cmd[(space + 1)..].Trim() : "1";
             return ExecuteUndoTraversal(verb, argument, cursor);
         }
 
         // :jumps
-        if (cmd == "jumps")
+        if (cmd == "jumps" || cmd == "ju")
             return new ExResult(true, _markManager.FormatJumpList());
 
-        // :[range]center [width]  :[range]right [width]  :[range]left
-        if (cmd == "center" || cmd.StartsWith("center ") ||
-            cmd == "right"  || cmd.StartsWith("right ")  ||
-            cmd == "left"   || cmd.StartsWith("left "))
+        // :[range]center [width]  :[range]right [width]  :[range]left [indent]
+        var align = Regex.Match(cmd, @"^(?<verb>ce|cen|cent|cente|center|ri|rig|righ|right|le|lef|left)(?:\s+(?<w>\d+))?$");
+        if (align.Success)
         {
-            int sp = cmd.IndexOf(' ');
-            string verb = sp >= 0 ? cmd[..sp] : cmd;
-            int width = _options.TextWidth;
-            if (sp >= 0 && int.TryParse(cmd[(sp + 1)..].Trim(), out var w)) width = w;
+            var verbText = align.Groups["verb"].Value;
+            string verb = verbText.StartsWith("ce") ? "center" : verbText.StartsWith("ri") ? "right" : "left";
+            int width = align.Groups["w"].Success ? int.Parse(align.Groups["w"].Value) : verb == "left" ? 0 : _options.TextWidth;
+            if (!_rangeResolver.TryResolve(range, cursor, out _, out _, out var alignError, out _))
+                return new ExResult(false, alignError);
             return ExecuteAlign(verb, width, range, cursor);
         }
 
-        // :[range]move {addr}   :m[ove]
-        if (cmd.StartsWith("move ") || cmd.StartsWith("m ") || cmd == "move" || cmd == "m")
-        {
-            int sp = cmd.IndexOf(' ');
-            return ExecuteMove(sp >= 0 ? cmd[(sp + 1)..].Trim() : "", range, cursor);
-        }
-
-        // :[range]copy {addr}   :co[py]  :t
-        if (cmd.StartsWith("copy ") || cmd.StartsWith("co ") || cmd.StartsWith("t ") ||
-            cmd == "copy" || cmd == "co" || cmd == "t")
-        {
-            int sp = cmd.IndexOf(' ');
-            return ExecuteCopy(sp >= 0 ? cmd[(sp + 1)..].Trim() : "", range, cursor);
-        }
-
         // :digraphs — list all available digraphs
-        if (cmd is "digraphs" or "digraph")
+        if (cmd is "digraphs" or "digraph" or "dig")
             return new ExResult(true, DiGraphs.DisplayText);
 
         // :abbreviate / :ab / :iabbrev / :iab — list or add abbreviations
@@ -640,14 +768,18 @@ public class ExCommandProcessor
             return ExecuteHistory(arg);
         }
 
-        // :bufdo {cmd}  — execute ex command on every buffer
-        // :windo {cmd}  — treated as :bufdo (pane management lives in WPF layer)
-        // :tabdo {cmd}  — treated as :bufdo (tab management lives in WPF layer)
-        if (cmd.StartsWith("bufdo ") || cmd.StartsWith("windo ") || cmd.StartsWith("tabdo "))
+        // :bufdo / :windo / :tabdo {cmd} — ホストがバッファを持つならホストに順に回してもらう
+        var doMatch = Regex.Match(cmd, @"^(?<verb>bufdo|bufd|windo|tabdo|tabd)(?<bang>!)?(?:\s+(?<sub>.*))?$");
+        if (doMatch.Success)
         {
-            var subCmd = cmd[(cmd.IndexOf(' ') + 1)..].Trim();
+            var subCmd = doMatch.Groups["sub"].Value.Trim();
             if (string.IsNullOrEmpty(subCmd))
                 return new ExResult(false, "E471: Argument required");
+            if (Workbench is { } wb)
+            {
+                var err = wb.RunInBuffers(null, subCmd);
+                return err == null ? new ExResult(true) : new ExResult(false, err);
+            }
             return ExecuteBufdo(subCmd);
         }
 
@@ -656,27 +788,38 @@ public class ExCommandProcessor
         if (cmd is "noh" or "nohl" or "nohlsearch" or "nohls")
             return new ExResult(true, null, VimEvent.SearchChanged("", 0));
 
-        // :pwd — print working directory
-        if (cmd is "pwd")
-            return new ExResult(true, Directory.GetCurrentDirectory());
+        // :pwd — このエディタの作業フォルダー（相対パスの基点）。プロセスの作業フォルダーは変えない・見ない。
+        if (cmd is "pwd" or "pw")
+            return new ExResult(true, EffectiveWorkingDirectory ?? Directory.GetCurrentDirectory());
 
-        // :cd [dir] / :lcd [dir] — change working directory
-        if (cmd == "cd" || cmd.StartsWith("cd ") || cmd == "lcd" || cmd.StartsWith("lcd "))
+        // :cd [dir] / :lcd [dir] / :tcd [dir] / :chdir [dir] — 作業フォルダーを変える（:cd - で前へ戻る）
+        var cd = Regex.Match(cmd, @"^(?:cd|lcd|lch|lchdir|tcd|tch|tchdir|chd|chdir)(?<bang>!)?(?:\s+(?<dir>.*))?$");
+        if (cd.Success)
         {
-            string cdArg = GetCommandArg(cmd);
+            string cdArg = cd.Groups["dir"].Value.Trim();
             string home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
             string targetDir;
             if (string.IsNullOrEmpty(cdArg) || cdArg == "~")
                 targetDir = home;
+            else if (cdArg == "-")
+            {
+                if (_previousWorkingDirectory == null) return new ExResult(false, "E186: No previous directory");
+                targetDir = _previousWorkingDirectory;
+            }
             else if (cdArg.StartsWith("~/") || cdArg.StartsWith("~\\"))
                 targetDir = home + cdArg[1..];
-            else
+            else if (Path.IsPathRooted(cdArg))
                 targetDir = cdArg;
+            else
+                targetDir = Path.Combine(EffectiveWorkingDirectory ?? Directory.GetCurrentDirectory(), cdArg);
 
             try
             {
-                Directory.SetCurrentDirectory(targetDir);
-                return new ExResult(true, Directory.GetCurrentDirectory());
+                var full = Path.GetFullPath(targetDir);
+                if (!Directory.Exists(full)) return new ExResult(false, $"E344: Can't find directory \"{cdArg}\" in cdpath");
+                _previousWorkingDirectory = EffectiveWorkingDirectory;
+                WorkingDirectory = full;
+                return new ExResult(true, full);
             }
             catch (Exception ex)
             {
@@ -684,13 +827,94 @@ public class ExCommandProcessor
             }
         }
 
-        // :yank/:put/:registers/:marks/:delmarks — see ExCommands/RegisterMarkCommands.cs
+        // :registers/:marks/:delmarks — see ExCommands/RegisterMarkCommands.cs
         if (_registerMarkCommands.TryHandle(cmd, range, cursor, out var registerMarkResult))
             return registerMarkResult;
 
+        // :h[elp] [topic]
+        var help = Regex.Match(cmd, @"^h(?:e|el|elp)?(?:\s+(?<topic>.*))?$");
+        if (help.Success)
+        {
+            var topic = help.Groups["topic"].Value;
+            var text = ExCommands.HelpText.Format(topic);
+            return text.Length == 0 ? new ExResult(false, $"E149: Sorry, no help for {topic}") : new ExResult(true, text);
+        }
+
+        // :mes[sages] [clear]
+        var messages = Regex.Match(cmd, @"^mes(?:s|sa|sag|sage|sages)?(?:\s+(?<arg>\S+))?$");
+        if (messages.Success)
+        {
+            if (messages.Groups["arg"].Value == "clear") { _messages.Clear(); return new ExResult(true); }
+            return new ExResult(true, _messages.Count == 0 ? "" : string.Join("\n", _messages));
+        }
+
+        // :redr[aw][!] — 描画は常に最新なので何もしない
+        if (Regex.IsMatch(cmd, @"^redr(?:a|aw)?!?$"))
+            return new ExResult(true);
+
+        // ユーザー定義コマンド（:command で定義した、大文字で始まる名前）
+        if (cmd.Length > 0 && char.IsUpper(cmd[0]))
+        {
+            int line1 = cursor.Line + 1, line2 = cursor.Line + 1;
+            bool hasRange = range.Length > 0;
+            if (hasRange)
+            {
+                if (!_rangeResolver.TryResolve(range, cursor, out var s, out var e, out var rangeErr, out _))
+                    return new ExResult(false, rangeErr);
+                line1 = s + 1;
+                line2 = e + 1;
+            }
+            if (UserCommands.TryExpand(cmd, range, line1, line2, hasRange, out var expanded, out var userError))
+            {
+                if (userError != null) return new ExResult(false, userError);
+                if (++_userCommandDepth > 20) { _userCommandDepth--; return new ExResult(false, "E169: Command too recursive"); }
+                try { return (NestedExecute ?? ExecuteNoHistory)(expanded!, cursor); }
+                finally { _userCommandDepth--; }
+            }
+        }
+
         if (_commandRegistry.TryExecuteSynchronously(cmd, rawCommand, range, cursor, _services, out var extensionResult))
             return extensionResult;
-        return new ExResult(false, $"Not an editor command: {cmd}");
+        return new ExResult(false, $"E492: Not an editor command: {cmd}");
+    }
+
+    private static bool IsCommandDefinition(string cmd) =>
+        Regex.IsMatch(cmd, @"^(com|comm|comma|comman|command)(!|\s|$)") ||
+        Regex.IsMatch(cmd, @"^delc(o|om|omm|omma|omman|ommand)?\s") || cmd is "comc" or "comclear";
+
+    // :setf {type} / :set ft={type} / :setlocal filetype={type} / :filetype [on|off|plugin …]
+    private bool TryHandleFileType(string cmd, out ExResult result)
+    {
+        result = default!;
+        var setf = Regex.Match(cmd, @"^setf(?:i|il|ile|ilet|ilety|iletyp|iletype)?\s+(?<type>\S+)$");
+        if (setf.Success)
+        {
+            result = new ExResult(true, null, VimEvent.FileTypeRequested(setf.Groups["type"].Value));
+            return true;
+        }
+        var setft = Regex.Match(cmd, @"^(?:set|se|setl|setlocal)\s+(?:ft|filetype)=(?<type>\S*)$");
+        if (setft.Success)
+        {
+            result = new ExResult(true, null, VimEvent.FileTypeRequested(setft.Groups["type"].Value));
+            return true;
+        }
+        if (Regex.IsMatch(cmd, @"^(?:set|se|setl|setlocal)\s+(?:ft|filetype)\??$"))
+        {
+            result = new ExResult(true, $"  filetype={FileTypeProvider?.Invoke() ?? ""}");
+            return true;
+        }
+        var ft = Regex.Match(cmd, @"^filet(?:y|yp|ype)?(?:\s+(?<args>.*))?$");
+        if (ft.Success)
+        {
+            var args = ft.Groups["args"].Value.Trim();
+            result = args.Length == 0
+                ? new ExResult(true, "filetype detection:ON  plugin:ON  indent:ON")
+                : Regex.IsMatch(args, @"^(?:(?:plugin|indent)\s+)*(?:on|off)$|^detect$")
+                    ? new ExResult(true)
+                    : new ExResult(false, $"E475: Invalid argument: {args}");
+            return true;
+        }
+        return false;
     }
 
     private static (string Command, string Range) ParseExtensionCommand(string rawCommand)
@@ -792,22 +1016,11 @@ public class ExCommandProcessor
     private static bool TryScanRangePrefix(string cmd, out string range, out int cmdStart) =>
         ExCommands.RangeResolver.TryScanRangePrefix(cmd, out range, out cmdStart);
 
+    internal bool TryResolveRange(string range, CursorPosition cursor, out int startLine, out int endLine, out string? error) =>
+        _rangeResolver.TryResolve(range, cursor, out startLine, out endLine, out error, out _);
+
     internal void ResolveRange(string range, CursorPosition cursor, int lineCount, ref int startLine, ref int endLine) =>
         _rangeResolver.ResolveRange(range, cursor, lineCount, ref startLine, ref endLine);
-
-    // Returns 0-based destination line index, or -1 for "before line 0", or -2 on error.
-    private static int ResolveAddress(string addr, CursorPosition cursor, int lineCount)
-    {
-        addr = addr.Trim();
-        if (addr == "0") return -1;
-        if (addr == "." || addr == "") return cursor.Line;
-        if (addr == "$") return lineCount - 1;
-        if (int.TryParse(addr, out var n)) return n - 1;
-        if (addr.StartsWith(".+") && int.TryParse(addr[2..], out var dp)) return cursor.Line + dp;
-        if (addr.StartsWith(".-") && int.TryParse(addr[2..], out var dm)) return cursor.Line - dm;
-        if (addr.StartsWith("$-") && int.TryParse(addr[2..], out var sm)) return lineCount - 1 - sm;
-        return -2;
-    }
 
     private (TextBuffer buf, int startLine, int endLine) ResolveRangeClamped(string range, CursorPosition cursor)
     {
@@ -819,37 +1032,6 @@ public class ExCommandProcessor
         return (buf, startLine, endLine);
     }
 
-    private ExResult ExecuteMove(string addrStr, string range, CursorPosition cursor)
-    {
-        var (buf, startLine, endLine) = ResolveRangeClamped(range, cursor);
-
-        int dest = ResolveAddress(addrStr, cursor, buf.LineCount);
-        if (dest < -1) return new ExResult(false, "E14: Invalid address");
-        if (dest >= startLine && dest <= endLine)
-            return new ExResult(false, "E134: Move lines into themselves");
-
-        var lines = buf.GetLines(startLine, endLine);
-        buf.DeleteLines(startLine, endLine);
-
-        // If destination was after the deleted range, shift it back
-        int adjustedDest = dest > endLine ? dest - lines.Length : dest;
-        buf.InsertLines(adjustedDest, lines);
-
-        return new ExResult(true, $"{lines.Length} line(s) moved", TextModified: true);
-    }
-
-    private ExResult ExecuteCopy(string addrStr, string range, CursorPosition cursor)
-    {
-        var (buf, startLine, endLine) = ResolveRangeClamped(range, cursor);
-
-        int dest = ResolveAddress(addrStr, cursor, buf.LineCount);
-        if (dest < -1) return new ExResult(false, "E14: Invalid address");
-
-        buf.InsertLines(dest, buf.GetLines(startLine, endLine));
-
-        return new ExResult(true, $"{endLine - startLine + 1} line(s) copied", TextModified: true);
-    }
-
     private ExResult ExecuteAlign(string verb, int width, string range, CursorPosition cursor)
     {
         var (buf, startLine, endLine) = ResolveRangeClamped(range, cursor);
@@ -859,7 +1041,7 @@ public class ExCommandProcessor
             var trimmed = line.Trim();
             string aligned = verb switch
             {
-                "left"   => trimmed,
+                "left"   => new string(' ', Math.Max(0, width)) + trimmed,   // :left [indent]
                 "right"  => trimmed.PadLeft(width),
                 _        => CenterText(trimmed, width),
             };
@@ -878,73 +1060,6 @@ public class ExCommandProcessor
 
 
     private static readonly string[] NewlineSeparators = ["\r\n", "\n"];
-
-    /// <summary>Runs a shell command, optionally writing <paramref name="stdin"/> to the process.
-    /// Returns (output, errorMessage). On success errorMessage is null.</summary>
-    private static (string Output, string? Error) RunShellCommand(string shellCmd, string? stdin)
-    {
-        try
-        {
-            var isWindows = OperatingSystem.IsWindows();
-            var psi = new ProcessStartInfo
-            {
-                FileName = isWindows ? "cmd.exe" : "/bin/sh",
-                RedirectStandardInput = stdin != null,
-                RedirectStandardOutput = true,
-                UseShellExecute = false,
-                CreateNoWindow = true,
-            };
-            if (isWindows) { psi.ArgumentList.Add("/c"); psi.ArgumentList.Add(shellCmd); }
-            else           { psi.ArgumentList.Add("-c"); psi.ArgumentList.Add(shellCmd); }
-
-            using var proc = Process.Start(psi) ?? throw new InvalidOperationException("Failed to start shell");
-            if (stdin != null)
-            {
-                proc.StandardInput.Write(stdin);
-                proc.StandardInput.Close();
-            }
-            var output = proc.StandardOutput.ReadToEnd();
-            if (!proc.WaitForExit(10_000))
-            {
-                try { proc.Kill(); } catch { /* best-effort */ }
-                return ("", "Shell command timed out");
-            }
-            return (output, null);
-        }
-        catch (Exception ex)
-        {
-            return ("", $"Shell error: {ex.Message}");
-        }
-    }
-
-    private static string[] SplitShellOutput(string output)
-    {
-        // Strip exactly one trailing newline (the standard line terminator), preserving intentional blank lines
-        if (output.EndsWith("\r\n", StringComparison.Ordinal)) output = output[..^2];
-        else if (output.EndsWith('\n')) output = output[..^1];
-        return output.Split(NewlineSeparators, StringSplitOptions.None);
-    }
-
-    private ExResult ExecuteShellFilter(string shellCmd, int startLine, int endLine)
-    {
-        var buf = _bufferManager.Current.Text;
-        var input = string.Join("\n", buf.GetLines(startLine, endLine));
-        var (output, err) = RunShellCommand(shellCmd, input);
-        if (err != null) return new ExResult(false, err);
-        var newLines = SplitShellOutput(output);
-        buf.DeleteLines(startLine, endLine);
-        buf.InsertLines(startLine, newLines);
-        return new ExResult(true, $"{newLines.Length} line(s)", TextModified: true);
-    }
-
-    private ExResult ExecuteReadShell(string shellCmd, CursorPosition cursor)
-    {
-        var (output, err) = RunShellCommand(shellCmd, null);
-        if (err != null) return new ExResult(false, err);
-        var lines = SplitShellOutput(output);
-        _bufferManager.Current.Text.InsertLines(cursor.Line, lines);
-        return new ExResult(true, $"{lines.Length} line(s) inserted", TextModified: true);
-    }
 
     private static bool TryParseQuickfixNav(string cmd, string shortName, string longName, out int count)
     {
@@ -966,30 +1081,22 @@ public class ExCommandProcessor
     private static int ApplyRangeCount(string range, int count) =>
         int.TryParse(range, out var rangeCount) && rangeCount > 0 ? rangeCount : count;
 
-    private static bool TryParseQuickfixGoto(string cmd, out int index)
-    {
-        index = 0;
-        // :cc or :cc N
-        if (cmd == "cc") { index = -1; return true; }
-        if (cmd.StartsWith("cc ") || cmd.StartsWith("cc\t"))
-        {
-            var rest = cmd[2..].Trim();
-            if (int.TryParse(rest, out var n) && n >= 1) { index = n - 1; return true; }
-        }
-        return false;
-    }
+    // :cc [N] / :[N]cc — N 番目（0 始まりで返す）。N なしは今の項目（-1）。
+    private static bool TryParseQuickfixGoto(string cmd, string range, out int index) =>
+        TryParseListGoto(cmd, range, "cc", out index);
 
-    private static bool TryParseLocationListGoto(string cmd, out int index)
+    // :ll [N] / :[N]ll
+    private static bool TryParseLocationListGoto(string cmd, string range, out int index) =>
+        TryParseListGoto(cmd, range, "ll", out index);
+
+    private static bool TryParseListGoto(string cmd, string range, string verb, out int index)
     {
-        index = 0;
-        // :ll or :ll N
-        if (cmd == "ll") { index = -1; return true; }
-        if (cmd.StartsWith("ll ") || cmd.StartsWith("ll\t"))
-        {
-            var rest = cmd[2..].Trim();
-            if (int.TryParse(rest, out var n) && n >= 1) { index = n - 1; return true; }
-        }
-        return false;
+        index = -1;
+        var m = Regex.Match(cmd, "^" + verb + @"!?(?:\s+(?<n>\d+))?$");
+        if (!m.Success) return false;
+        if (m.Groups["n"].Success && int.TryParse(m.Groups["n"].Value, out var n) && n >= 1) index = n - 1;
+        else if (int.TryParse(range, out var r) && r >= 1) index = r - 1;
+        return true;
     }
 
     // Parse ":grep pattern [glob]" or ":grep /pattern/[flags] [glob]"
@@ -1204,7 +1311,7 @@ public class ExCommandProcessor
             _bufferManager.GoTo(i);
             // Execute sub-command without recording it in history (it's an internal iteration).
             // Commands like :%s/…/…/g work correctly because they carry their own range.
-            var result = ExecuteNoHistory(subCmd, zero);
+            var result = (NestedExecute ?? ExecuteNoHistory)(subCmd, zero);
             if (!result.Success && result.Message != null)
                 errors.Add($"[{buffers[i].Name}] {result.Message}");
         }
@@ -1213,6 +1320,9 @@ public class ExCommandProcessor
             return new ExResult(false, string.Join("; ", errors));
         return new ExResult(true, null, null, true);
     }
+
+    /// <summary>Executes without recording in the command history (the engine records the typed line itself).</summary>
+    public ExResult ExecuteWithoutHistory(string cmdLine, CursorPosition cursor) => ExecuteNoHistory(cmdLine, cursor);
 
     // Execute a command without recording it in the command history (used for internal iteration).
     private ExResult ExecuteNoHistory(string cmdLine, CursorPosition cursor)

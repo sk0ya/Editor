@@ -27,6 +27,8 @@ public abstract record PendingInputState
     public sealed record UnsupportedVisualTextObject : PendingInputState;
     public sealed record NormalRegister : PendingInputState;
     public sealed record FindCharacter(char Motion) : PendingInputState;
+    /// <summary>:s///c — waiting for y / n / a / q / l / Ctrl-E / Ctrl-Y.</summary>
+    public sealed record SubstituteConfirm : PendingInputState;
 }
 
 /// <summary>Owns pending-input transitions and cancellation.</summary>

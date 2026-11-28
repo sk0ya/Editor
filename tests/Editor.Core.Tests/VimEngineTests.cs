@@ -4174,7 +4174,7 @@ public class VimEngineTests
     }
 
     [Fact]
-    public void ZZ_SavesAndEmitsQuitRequested()
+    public void ZZ_RequestsSaveThenClose()
     {
         var engine = CreateEngine("hello");
         // Write to a temp file so Save() has a path
@@ -4186,11 +4186,14 @@ public class VimEngineTests
             // After first Z, should be incomplete (no quit yet)
             Assert.DoesNotContain(events, e => e.Type == VimEventType.QuitRequested);
 
+            engine.CurrentBuffer.Text.InsertChar(0, 0, 'x');   // ZZ (= :x) writes only a modified buffer
             events = engine.ProcessKey("Z");
-            // After ZZ, QuitRequested should be emitted
-            Assert.Contains(events, e => e.Type == VimEventType.QuitRequested);
-            // The file should have been written
-            Assert.Equal("hello", File.ReadAllText(tmpFile));
+            // After ZZ the host is asked to save, then to close once that save has finished
+            var save = Assert.Single(events.OfType<SaveRequestedEvent>());
+            Assert.Equal(tmpFile, save.FilePath);
+            var close = Assert.Single(events.OfType<WindowCloseRequestedEvent>());
+            Assert.True(close.AfterWrite);
+            Assert.False(close.Force);
         }
         finally
         {
@@ -4203,10 +4206,11 @@ public class VimEngineTests
     {
         var engine = CreateEngine("hello");
         // No file path set — Save() throws, ZZ should emit a StatusMessage error instead of crashing
+        engine.CurrentBuffer.Text.InsertChar(0, 0, 'x');
         engine.ProcessKey("Z");
         var events = engine.ProcessKey("Z");
-        Assert.DoesNotContain(events, e => e.Type == VimEventType.QuitRequested);
-        Assert.Contains(events, e => e.Type == VimEventType.StatusMessage);
+        Assert.DoesNotContain(events, e => e.Type is VimEventType.QuitRequested or VimEventType.WindowCloseRequested);
+        Assert.Contains(events, e => e is StatusMessageEvent { Message: var m } && m.Contains("E32"));
     }
 
     [Fact]

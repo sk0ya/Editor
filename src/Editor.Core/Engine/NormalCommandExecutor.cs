@@ -34,17 +34,8 @@ public sealed class NormalCommandExecutor(
     {
         var trimmed = cmdLine.Trim();
 
-        // Parse optional range prefix (%, ., number, number,number)
-        string range = "";
-        int pos = 0;
-        if (trimmed.StartsWith('%')) { range = "%"; pos = 1; }
-        else if (trimmed.StartsWith('.')) { range = "."; pos = 1; }
-        else if (pos < trimmed.Length && char.IsDigit(trimmed[pos]))
-        {
-            while (pos < trimmed.Length && (char.IsDigit(trimmed[pos]) || trimmed[pos] == ','))
-                pos++;
-            range = trimmed[..pos];
-        }
+        // Range prefix — the same grammar as every other Ex command ('<,'> / 1,$ / .,+3 / /pat/ …)
+        ExCommands.RangeResolver.TryScanRangePrefix(trimmed, out var range, out var pos);
 
         var rest = trimmed[pos..].TrimStart();
 
@@ -73,8 +64,11 @@ public sealed class NormalCommandExecutor(
         // Resolve line range
         var buf = CurrentBuffer.Text;
         var cursor = getCursor();
-        int startLine = cursor.Line, endLine = cursor.Line;
-        exProcessor.ResolveRange(range, cursor, buf.LineCount, ref startLine, ref endLine);
+        if (!exProcessor.TryResolveRange(range, cursor, out var startLine, out var endLine, out var rangeError))
+        {
+            events.Add(VimEvent.StatusMessage("E: " + rangeError));
+            return true;
+        }
         startLine = Math.Clamp(startLine, 0, buf.LineCount - 1);
         endLine = Math.Clamp(endLine, 0, buf.LineCount - 1);
 

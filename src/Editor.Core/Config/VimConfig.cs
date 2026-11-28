@@ -21,6 +21,10 @@ public class VimConfig
     public Dictionary<string, VimFunctionDefinition> Functions { get; } = new(StringComparer.OrdinalIgnoreCase);
     public SnippetManager Snippets { get; } = new();
     public VimAutocmdRegistry Autocmds { get; } = new();
+    /// <summary>:highlight overrides (from the command line or a sourced vimrc).</summary>
+    public HighlightTable Highlights { get; } = new();
+    /// <summary>:command definitions (from the command line or a sourced vimrc).</summary>
+    public Engine.ExCommands.UserCommands UserCommands { get; } = new();
     public IReadOnlyList<string> ScriptNames => _scriptNames.AsReadOnly();
 
     // The mapleader character (default backslash, set by `let mapleader=...`)
@@ -204,6 +208,22 @@ public class VimConfig
                 SourceFile(resolved);
             }
             return null;
+        }
+
+        // :hi[ghlight] — エディタの色の上書き
+        var hi = System.Text.RegularExpressions.Regex.Match(cmd, @"^hi(?:g|gh|ghl|ghli|ghlig|ghligh|ghlight)?(?<bang>!)?(?:\s+(?<args>.*))?$");
+        if (hi.Success)
+        {
+            Highlights.Execute(hi.Groups["args"].Value, hi.Groups["bang"].Success, out var hiError, out _);
+            return hiError;
+        }
+
+        // :command — ユーザー定義コマンド
+        if (System.Text.RegularExpressions.Regex.IsMatch(cmd, @"^(com|comm|comma|comman|command)(!|\s|$)") ||
+            cmd.StartsWith("delc", StringComparison.Ordinal) || cmd is "comc" or "comclear")
+        {
+            UserCommands.TryHandleDefinition(cmd, out var defined);
+            return defined.Success ? null : defined.Message;
         }
 
         // Silently ignore unsupported Vimscript commands such as filetype,

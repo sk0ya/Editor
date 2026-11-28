@@ -328,6 +328,19 @@ public class VimBuffer
     /// <summary>Fired synchronously just after the buffer's content has been written to disk.</summary>
     public event Action<string>? AfterWrite;
 
+    /// <summary>
+    /// :[range]w file / :w &gt;&gt; file — writes <paramref name="lines"/> with this buffer's encoding and
+    /// line endings, without renaming the buffer or clearing its modified flag.
+    /// </summary>
+    public void WriteLinesTo(string path, IReadOnlyList<string> lines, bool append)
+    {
+        var newline = FileFormat switch { "dos" => "\r\n", "mac" => "\r", _ => "\n" };
+        var content = string.Join(newline, lines) + newline;
+        var encoding = GetEncoding(FileEncoding);
+        if (append) File.AppendAllText(path, content, encoding);
+        else File.WriteAllText(path, content, encoding);
+    }
+
     public void Save(string? path = null)
     {
         // Binary files are never decoded into the buffer, so writing the placeholder text back
@@ -483,6 +496,9 @@ public class BufferManager
         SwitchTo(n);
         return true;
     }
+
+    /// <summary>Index of the alternate buffer (#), or -1.</summary>
+    public int AlternateIndex => _alternateIndex < _buffers.Count ? _alternateIndex : -1;
 
     public bool GoToAlternate()
     {

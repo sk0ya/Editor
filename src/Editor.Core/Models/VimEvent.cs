@@ -71,6 +71,63 @@ public enum VimEventType
     ProjectReplaceRequested,
     QuickfixReplaceRequested,
     WorkspaceDiagnosticsRequested,
+    WindowCommandRequested,
+    ListCommandRequested,
+    ShellCommandRequested,
+    HighlightChanged,
+    FileTypeRequested,
+    CommandWindowRequested,
+}
+
+/// <summary>Window commands the host owns (:only, :resize, Ctrl-W = + - &lt; &gt; _ |, :wincmd x/r/T/p/t/b).</summary>
+public enum WindowCommandKind
+{
+    /// <summary>:close — close this window unless it is the last one (never a tab or the app).</summary>
+    Close,
+    Only,
+    IncreaseHeight,
+    DecreaseHeight,
+    IncreaseWidth,
+    DecreaseWidth,
+    SetHeight,
+    SetWidth,
+    Equalize,
+    Exchange,
+    Rotate,
+    MoveToNewTab,
+    PreviousWindow,
+    TopWindow,
+    BottomWindow,
+}
+
+/// <summary>Quickfix / location list commands beyond next/prev/goto (:cfirst :clast :cnfile :colder :cdo …).</summary>
+public enum ListCommandKind
+{
+    First,
+    Last,
+    NextFile,
+    PreviousFile,
+    Older,
+    Newer,
+    /// <summary>:cdo / :ldo — run <c>Argument</c> on every entry.</summary>
+    Do,
+    /// <summary>:cfdo / :lfdo — run <c>Argument</c> once in every file of the list.</summary>
+    FileDo,
+    /// <summary>:lvimgrep / :lgrep — search the current file only (<c>Argument</c> is the pattern).</summary>
+    Grep,
+}
+
+/// <summary>How a shell command's output is used (run on a worker thread by the control).</summary>
+public enum ShellCommandMode
+{
+    /// <summary>:!cmd — show the output.</summary>
+    Show,
+    /// <summary>:[range]!cmd — replace the lines with the output.</summary>
+    Filter,
+    /// <summary>:r !cmd — insert the output below the line.</summary>
+    Read,
+    /// <summary>:[range]w !cmd — feed the lines to the command, show the output.</summary>
+    Write,
 }
 
 public enum ViewportAlign
@@ -108,8 +165,8 @@ public record VimEvent(VimEventType Type)
     public static VimEvent SaveRequested(string? path) =>
         new SaveRequestedEvent(path);
 
-    public static VimEvent QuitRequested(bool force) =>
-        new QuitRequestedEvent(force);
+    public static VimEvent QuitRequested(bool force, bool afterWrite = false) =>
+        new QuitRequestedEvent(force, afterWrite);
 
     public static VimEvent OpenFileRequested(string path) =>
         new OpenFileRequestedEvent(path);
@@ -117,8 +174,11 @@ public record VimEvent(VimEventType Type)
     public static VimEvent StatusMessage(string msg) =>
         new StatusMessageEvent(msg);
 
-    public static VimEvent CommandLineChanged(string text) =>
-        new CommandLineChangedEvent(text);
+    public static VimEvent CommandLineChanged(string text, int cursor = -1) =>
+        new CommandLineChangedEvent(text, cursor);
+
+    public static VimEvent CommandWindowRequested(char kind, IReadOnlyList<string> history, string current) =>
+        new CommandWindowRequestedEvent(kind, history, current);
 
     public static VimEvent SearchChanged(string pattern, int matchCount) =>
         new SearchResultChangedEvent(pattern, matchCount);
@@ -132,8 +192,23 @@ public record VimEvent(VimEventType Type)
     public static VimEvent WindowNavRequested(WindowNavDir dir) =>
         new WindowNavRequestedEvent(dir);
 
-    public static VimEvent WindowCloseRequested(bool force) =>
-        new WindowCloseRequestedEvent(force);
+    public static VimEvent WindowCloseRequested(bool force, bool afterWrite = false) =>
+        new WindowCloseRequestedEvent(force, afterWrite);
+
+    public static VimEvent WindowCommandRequested(WindowCommandKind kind, int count = 0) =>
+        new WindowCommandRequestedEvent(kind, count);
+
+    public static VimEvent ListCommandRequested(bool locationList, ListCommandKind kind, int count = 1, string? argument = null) =>
+        new ListCommandRequestedEvent(locationList, kind, count, argument);
+
+    public static VimEvent ShellCommandRequested(ShellCommandRequest request) =>
+        new ShellCommandRequestedEvent(request);
+
+    public static VimEvent HighlightChanged(string group) =>
+        new HighlightChangedEvent(group);
+
+    public static VimEvent FileTypeRequested(string fileType) =>
+        new FileTypeRequestedEvent(fileType);
 
     public static VimEvent NextTabRequested() =>
         new NextTabRequestedEvent();
@@ -308,15 +383,48 @@ public record ModeChangedEvent(VimMode Mode) : VimEvent(VimEventType.ModeChanged
 public record CursorMovedEvent(CursorPosition Position) : VimEvent(VimEventType.CursorMoved);
 public record SelectionChangedEvent(Selection? Selection) : VimEvent(VimEventType.SelectionChanged);
 public record SaveRequestedEvent(string? FilePath) : VimEvent(VimEventType.SaveRequested);
-public record QuitRequestedEvent(bool Force) : VimEvent(VimEventType.QuitRequested);
+/// <summary>:qa / :wqa / :xa. <c>AfterWrite</c>: close once the saves just requested have finished.</summary>
+public record QuitRequestedEvent(bool Force, bool AfterWrite = false) : VimEvent(VimEventType.QuitRequested);
 public record OpenFileRequestedEvent(string FilePath) : VimEvent(VimEventType.OpenFileRequested);
 public record StatusMessageEvent(string Message) : VimEvent(VimEventType.StatusMessage);
-public record CommandLineChangedEvent(string Text) : VimEvent(VimEventType.CommandLineChanged);
+/// <summary><c>Text</c> includes the prompt (":", "/", "?"); <c>Cursor</c> is the caret index in it (-1 = at the end).</summary>
+public record CommandLineChangedEvent(string Text, int Cursor = -1) : VimEvent(VimEventType.CommandLineChanged);
+/// <summary>
+/// q: / q/ / q? / Ctrl-F on the command line — open the command-line window. <c>History</c> is oldest first;
+/// <c>Current</c> is what was typed so far (the last, editable line). The host runs the chosen line through
+/// <c>VimEngine.ExecuteCommandWindowLine</c>.
+/// </summary>
+public record CommandWindowRequestedEvent(char Kind, IReadOnlyList<string> History, string Current)
+    : VimEvent(VimEventType.CommandWindowRequested);
 public record SearchResultChangedEvent(string Pattern, int MatchCount) : VimEvent(VimEventType.SearchResultChanged);
 public record NewTabRequestedEvent(string? FilePath) : VimEvent(VimEventType.NewTabRequested);
 public record SplitRequestedEvent(bool Vertical, string? FilePath) : VimEvent(VimEventType.SplitRequested);
 public record WindowNavRequestedEvent(WindowNavDir Dir) : VimEvent(VimEventType.WindowNavRequested);
-public record WindowCloseRequestedEvent(bool Force) : VimEvent(VimEventType.WindowCloseRequested);
+/// <summary>:q / :close / :wq / :x. <c>AfterWrite</c>: close once the save just requested has finished.</summary>
+public record WindowCloseRequestedEvent(bool Force, bool AfterWrite = false) : VimEvent(VimEventType.WindowCloseRequested);
+public record WindowCommandRequestedEvent(WindowCommandKind Kind, int Count) : VimEvent(VimEventType.WindowCommandRequested);
+/// <summary><c>Count</c> is the [count] (1 when omitted); <c>Argument</c> the command for :cdo/:cfdo or the pattern for :lvimgrep.</summary>
+public record ListCommandRequestedEvent(bool LocationList, ListCommandKind Kind, int Count, string? Argument)
+    : VimEvent(VimEventType.ListCommandRequested);
+public record ShellCommandRequestedEvent(ShellCommandRequest Request) : VimEvent(VimEventType.ShellCommandRequested);
+public record HighlightChangedEvent(string Group) : VimEvent(VimEventType.HighlightChanged);
+/// <summary>:set filetype=x / :setfiletype x — switch the syntax language.</summary>
+public record FileTypeRequestedEvent(string FileType) : VimEvent(VimEventType.FileTypeRequested);
+
+/// <summary>
+/// A shell command to run off the UI thread. The control runs it and hands the output back through
+/// <c>VimEngine.CompleteShellCommand</c>; <c>BufferVersion</c> lets the engine refuse to apply output
+/// to text that changed meanwhile.
+/// </summary>
+public sealed record ShellCommandRequest(
+    string Command,
+    ShellCommandMode Mode,
+    int StartLine,
+    int EndLine,
+    string? Input,
+    long BufferVersion,
+    string? WorkingDirectory,
+    int BufferId = 0);
 public record NextTabRequestedEvent() : VimEvent(VimEventType.NextTabRequested);
 public record PrevTabRequestedEvent() : VimEvent(VimEventType.PrevTabRequested);
 public record CloseTabRequestedEvent(bool Force) : VimEvent(VimEventType.CloseTabRequested);

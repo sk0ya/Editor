@@ -606,14 +606,14 @@ public class ExCommandProcessorTests
     }
 
     [Fact]
-    public void SubstitutePreview_IgnoresSeparatorsThatExecuteDoesNotSupport()
+    public void SubstitutePreview_AcceptsAnyDelimiterLikeExecute()
     {
         var (processor, buffers) = CreateProcessor();
         buffers.Current.Text.SetText("foo");
 
         var preview = processor.GetSubstitutePreview("s#foo#baz#", CursorPosition.Zero);
 
-        Assert.Empty(preview);
+        Assert.Equal("baz", preview[0]);
     }
 
     [Fact]
@@ -943,63 +943,46 @@ public class ExCommandProcessorTests
     }
 
     [Fact]
-    public void Cd_ChangesCurrentDirectory()
+    public void Cd_ChangesEditorWorkingDirectory_NotTheProcess()
     {
         var (processor, _) = CreateProcessor();
         var original = Directory.GetCurrentDirectory();
         var target = Path.GetTempPath().TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
 
-        try
-        {
-            var result = processor.Execute($"cd {target}", CursorPosition.Zero);
+        var result = processor.Execute($"cd {target}", CursorPosition.Zero);
 
-            Assert.True(result.Success);
-            Assert.Equal(target, Directory.GetCurrentDirectory().TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar));
-        }
-        finally
-        {
-            Directory.SetCurrentDirectory(original);
-        }
+        Assert.True(result.Success);
+        Assert.Equal(target, processor.WorkingDirectory!.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar));
+        Assert.Equal(original, Directory.GetCurrentDirectory());
+        Assert.Equal(processor.WorkingDirectory, processor.Execute("pwd", CursorPosition.Zero).Message);
     }
 
     [Fact]
-    public void Lcd_ChangesCurrentDirectory()
+    public void Lcd_ChangesEditorWorkingDirectory()
     {
         var (processor, _) = CreateProcessor();
-        var original = Directory.GetCurrentDirectory();
         var target = Path.GetTempPath().TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
 
-        try
-        {
-            var result = processor.Execute($"lcd {target}", CursorPosition.Zero);
+        var result = processor.Execute($"lcd {target}", CursorPosition.Zero);
 
-            Assert.True(result.Success);
-            Assert.Equal(target, Directory.GetCurrentDirectory().TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar));
-        }
-        finally
-        {
-            Directory.SetCurrentDirectory(original);
-        }
+        Assert.True(result.Success);
+        Assert.Equal(target, processor.WorkingDirectory!.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar));
     }
 
     [Fact]
-    public void Cd_NoArg_ChangesToHomeDirectory()
+    public void Cd_NoArg_ChangesToHomeDirectory_AndDashGoesBack()
     {
         var (processor, _) = CreateProcessor();
-        var original = Directory.GetCurrentDirectory();
         var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        var temp = Path.GetFullPath(Path.GetTempPath());
+        processor.Execute($"cd {temp}", CursorPosition.Zero);
 
-        try
-        {
-            var result = processor.Execute("cd", CursorPosition.Zero);
+        var result = processor.Execute("cd", CursorPosition.Zero);
 
-            Assert.True(result.Success);
-            Assert.Equal(home, Directory.GetCurrentDirectory());
-        }
-        finally
-        {
-            Directory.SetCurrentDirectory(original);
-        }
+        Assert.True(result.Success);
+        Assert.Equal(home, processor.WorkingDirectory);
+        Assert.True(processor.Execute("cd -", CursorPosition.Zero).Success);
+        Assert.Equal(temp, processor.WorkingDirectory);
     }
 
     [Fact]
@@ -1540,19 +1523,20 @@ public class ExCommandProcessorTests
     }
 
     [Fact]
-    public void MarkRange_UndefinedMarks_FallsBackToCursorLineWithoutCrashing()
+    public void MarkRange_UndefinedMarks_FailsWithE20WithoutCrashing()
     {
         var (processor, buffers, _, registers) = CreateProcessorWithMarksAndRegisters();
         buffers.Current.Text.SetText("one\ntwo\nthree");
 
-        // 'z and 'q were never set — should not throw, and should fall back to the
-        // caller's default range (the cursor line) rather than resolving garbage indices.
+        // 'z and 'q were never set — Vim refuses with E20 instead of guessing a range.
+        ExResult? result = null;
         var exception = Record.Exception(() =>
-            processor.Execute("'z,'qyank a", new CursorPosition(1, 0)));
+            result = processor.Execute("'z,'qyank a", new CursorPosition(1, 0)));
 
         Assert.Null(exception);
-        var reg = registers.Get('a');
-        Assert.Equal("two", reg.Text);
+        Assert.False(result!.Success);
+        Assert.Contains("E20", result.Message);
+        Assert.Equal("", registers.Get('a').Text);
     }
 
     // ── :s//pattern reuse ────────────────────────────────────────────────────

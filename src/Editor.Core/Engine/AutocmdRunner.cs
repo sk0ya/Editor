@@ -91,9 +91,12 @@ public sealed class AutocmdRunner(
     public void RunAutocmds(string eventName, string filePathOrType) =>
         RunAutocmds(eventName, [filePathOrType]);
 
+    /// <summary>:noautocmd — while above zero, no autocommand runs.</summary>
+    public int SuspendDepth { get; set; }
+
     public void RunAutocmds(string eventName, IEnumerable<string> filePathOrTypes)
     {
-        if (_autocmdDepth > 8)
+        if (_autocmdDepth > 8 || SuspendDepth > 0)
             return;
 
         _autocmdDepth++;

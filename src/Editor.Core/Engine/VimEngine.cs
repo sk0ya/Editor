@@ -158,6 +158,37 @@ public class VimEngine
     public void EndLinkedEditing() => _runtime.EndLinkedEditing();
     public IReadOnlyList<VimEvent> ExecuteExCommand(string commandLine) =>
         _runtime.ExecuteExCommand(commandLine);
+
+    /// <summary>
+    /// Hands back the output of a shell command the engine asked for (<see cref="ShellCommandRequestedEvent"/>),
+    /// run by the host off the UI thread. Filter / read output is applied only if the text has not changed since.
+    /// </summary>
+    /// <summary>Runs the line chosen in the command-line window (q: / q/ / Ctrl-F) as ':' / '/' / '?' input.</summary>
+    public IReadOnlyList<VimEvent> ExecuteCommandWindowLine(char kind, string line) =>
+        _runtime.ExecuteCommandWindowLine(kind, line);
+
+    /// <summary>Caret index in <see cref="CommandLine"/> (without the prompt).</summary>
+    public int CommandLineCursor => _runtime.CommandLineCursor;
+
+    public IReadOnlyList<VimEvent> CompleteShellCommand(ShellCommandRequest request, string output, string? error) =>
+        _runtime.CompleteShellCommand(request, output, error);
+
+    /// <summary>
+    /// The host's buffer list for :ls :b :bn :bd :wa :qa :bufdo :argdo (Loomo: its editor tabs).
+    /// Null keeps the engine's own buffers.
+    /// </summary>
+    public Extensibility.IEditorWorkbench? Workbench
+    {
+        get => _runtime.ExProcessor.Workbench;
+        set => _runtime.ExProcessor.Workbench = value;
+    }
+
+    /// <summary>:cd / :pwd — base folder for relative paths in Ex commands (never the process directory).</summary>
+    public string? WorkingDirectory
+    {
+        get => _runtime.ExProcessor.WorkingDirectory;
+        set => _runtime.ExProcessor.WorkingDirectory = value;
+    }
     public IReadOnlyList<VimEvent> SetVimEnabled(bool enabled) =>
         _runtime.SetVimEnabled(enabled);
     public IReadOnlyList<VimEvent> ProcessKeyLiteral(string key) =>

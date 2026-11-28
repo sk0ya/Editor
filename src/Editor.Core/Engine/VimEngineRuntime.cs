@@ -68,7 +68,19 @@ internal sealed partial class VimEngineRuntime
     private Selection? _selection;
     private CursorPosition _visualStart;
 
-    private string _cmdLine = "";   // For : / ? modes
+    // : / ? の入力欄。代入するとカーソルは末尾へ（_cmdPos = -1）。
+    private string _cmdText = "";
+    private int _cmdPos = -1;
+    private string _cmdLine
+    {
+        get => _cmdText;
+        set { _cmdText = value ?? ""; _cmdPos = -1; }
+    }
+    private int CmdPos => _cmdPos < 0 || _cmdPos > _cmdText.Length ? _cmdText.Length : _cmdPos;
+    private bool _cmdPendingRegister;     // Ctrl-R の次のキー待ち
+    private bool _cmdPendingLiteral;      // Ctrl-Q の次のキー待ち（文字そのまま）
+    private string? _cmdHistoryPrefix;    // ↑↓ で辿るときの書き出し
+    private int _cmdHistoryIndex = -1;
     private string _statusMsg = "";
     private string[] _completions = [];     // Tab completion candidates
     private int _completionIndex = -1;      // Currently selected completion (-1 = none)
@@ -139,6 +151,8 @@ internal sealed partial class VimEngineRuntime
     public CursorPosition Cursor => _cursor;
     public Selection? Selection => _selection;
     public string CommandLine => _cmdLine;
+    /// <summary>Caret index in <see cref="CommandLine"/> (without the prompt).</summary>
+    public int CommandLineCursor => CmdPos;
     public string SearchPattern => _searchOps.Pattern;
     public string StatusMessage => _statusMsg;
     public VimOptions Options => _config.Options;
@@ -294,6 +308,9 @@ internal sealed partial class VimEngineRuntime
         _normalCmdExecutor = new NormalCommandExecutor(_bufferManager, _exProcessor, _commandParser,
             () => _cursor, cursor => _cursor = cursor, () => _mode, mode => _mode = mode,
             suppress => _suppressSnapshot = suppress, ProcessStroke, ProcessKeyInternal, EmitText, EmitCursor);
+        _exProcessor.Highlights = _config.Highlights;
+        _exProcessor.UserCommands = _config.UserCommands;
+        _exProcessor.NestedExecute = ExecuteNestedExCommand;
     }
 
     private BuiltInNormalCommandDispatcher CreateBuiltInNormalCommands()
@@ -674,12 +691,8 @@ internal sealed partial class VimEngineRuntime
         commands.Register(":", (_, events) => EnterCommandMode(events));
         commands.Register("/", (_, events) => EnterSearchMode(true, events));
         commands.Register("?", (_, events) => EnterSearchMode(false, events));
-        commands.Register("ZZ", (_, events) =>
-        {
-            var result = _exProcessor.Execute("wq", _cursor);
-            if (!result.Success) EmitStatus(events, result.Message ?? "");
-            else if (result.Event != null) events.Add(result.Event);
-        });
+        // ZZ = :x（変更があれば書いて、保存が済んでから閉じる）
+        commands.Register("ZZ", (_, events) => ExecuteExCommand("x", events));
         commands.Register("ZQ", (_, events) => events.Add(VimEvent.WindowCloseRequested(true)));
     }
 
@@ -990,8 +1003,8 @@ internal sealed partial class VimEngineRuntime
         commands.Register("m", (_, _) => _pendingInput.Begin(new PendingInputState.SetMark()));
         commands.Register("`", (_, _) => _pendingInput.Begin(new PendingInputState.JumpToMark(false)));
         commands.Register("'", (_, _) => _pendingInput.Begin(new PendingInputState.JumpToMark(true)));
-        commands.Register("q:", (_, events) => OpenLastCommandHistory(events));
-        commands.Register(["q/", "q?"], OpenLastSearchHistory);
+        commands.Register("q:", (_, events) => OpenCommandWindow(':', "", events));
+        commands.Register(["q/", "q?"], (cmd, events) => OpenCommandWindow(cmd.Motion == "q/" ? '/' : '?', "", events));
         commands.RegisterPattern(IsPrefixedCommand('r'), ExecuteReplaceCharacterCommand);
         commands.RegisterPattern(IsPrefixedCommand('m'), ExecuteSetMarkCommand);
         commands.RegisterPattern(IsPrefixedCommand('`'), ExecuteMarkJumpCommand);
@@ -1027,6 +1040,40 @@ internal sealed partial class VimEngineRuntime
         if (!mark.HasValue) return;
         _markManager.SetMark('\'', _cursor);
         MoveCursor(mark.Value with { Column = 0 }, events);
+    }
+
+    // q: / q/ / q? / Ctrl-F — 履歴窓をホスト（コントロール）に開いてもらう。選んだ行は ExecuteCommandWindowLine で戻る。
+    private void OpenCommandWindow(char kind, string current, List<VimEvent> events)
+    {
+        var history = (kind == ':' ? _exProcessor.CommandHistory : _exProcessor.SearchHistory).Reverse().ToList();
+        if (_mode is VimMode.Command or VimMode.SearchForward or VimMode.SearchBackward)
+        {
+            _cmdLine = "";
+            ChangeMode(VimMode.Normal, events);
+            EmitCmdLine(events);
+        }
+        events.Add(VimEvent.CommandWindowRequested(kind, history, current));
+    }
+
+    /// <summary>The line chosen in the command-line window: run it as if typed after ':' / '/' / '?'.</summary>
+    public IReadOnlyList<VimEvent> ExecuteCommandWindowLine(char kind, string line)
+    {
+        var events = new List<VimEvent>();
+        if (_mode != VimMode.Normal) ChangeMode(VimMode.Normal, events);
+        if (kind == ':')
+        {
+            _exProcessor.AddHistory(line);
+            ExecuteExCommand(line, events);
+        }
+        else
+        {
+            _searchOps.Pattern = line;
+            _searchOps.Forward = kind == '/';
+            _searchOps.PreSearchCursor = _cursor;
+            if (line.Length > 0) _exProcessor.AddSearchHistory(line);
+            _searchOps.DoSearch(_cursor, _searchOps.Forward, events);
+        }
+        return events;
     }
 
     private void OpenLastCommandHistory(List<VimEvent> events)
@@ -1565,6 +1612,12 @@ internal sealed partial class VimEngineRuntime
     // ─────────────── NORMAL MODE ───────────────
     private void ProcessNormalModeInputCore(string key, bool ctrl, bool shift, bool alt, List<VimEvent> events)
     {
+        if (_pendingInput.Current is PendingInputState.SubstituteConfirm)
+        {
+            HandleSubstituteConfirmKey(key, ctrl, events);
+            return;
+        }
+
         // Ctrl+W two-key window prefix
         if (_ctrlWPending)
         {
@@ -3227,8 +3280,25 @@ internal sealed partial class VimEngineRuntime
     {
         bool isSearch = _mode == VimMode.SearchForward || _mode == VimMode.SearchBackward;
 
+        // Ctrl-R {register} / Ctrl-R Ctrl-W（カーソル下の単語）… / Ctrl-Q {char}
+        if (_cmdPendingRegister)
+        {
+            _cmdPendingRegister = false;
+            if (key != "Escape") InsertCmdText(ResolveCmdRegister(key, ctrl), isSearch, events);
+            EmitCmdLine(events);
+            return;
+        }
+        if (_cmdPendingLiteral)
+        {
+            _cmdPendingLiteral = false;
+            if (key.Length == 1) InsertCmdText(ctrl ? ((char)(char.ToUpperInvariant(key[0]) & 0x1F)).ToString() : key, isSearch, events);
+            else if (key == "Tab") InsertCmdText("\t", isSearch, events);
+            EmitCmdLine(events);
+            return;
+        }
+
         // Tab completion only in command (ex) mode, not search
-        if (key == "Tab" && !isSearch)
+        if (key == "Tab" && !isSearch && !ctrl)
         {
             CycleCompletion(!shift, events);
             return;
@@ -3241,89 +3311,318 @@ internal sealed partial class VimEngineRuntime
             _completionIndex = -1;
             events.Add(VimEvent.CommandCompletionChanged([], -1));
         }
+        if (key is not ("Up" or "Down") && !(ctrl && key is "p" or "n" or "P" or "N"))
+            _cmdHistoryPrefix = null;
+
+        if (ctrl)
+        {
+            switch (key.ToLowerInvariant())
+            {
+                case "c" or "[":
+                    CancelCommandLine(isSearch, events);
+                    return;
+                case "b":
+                    _cmdPos = 0;
+                    break;
+                case "e":
+                    _cmdPos = -1;
+                    break;
+                case "h":
+                    BackspaceCmd(isSearch, events);
+                    return;
+                case "w":
+                    DeleteCmdWordBefore(isSearch, events);
+                    break;
+                case "u":
+                {
+                    int pos = CmdPos;
+                    _cmdText = _cmdText[pos..];
+                    _cmdPos = 0;
+                    AfterCmdEdit(isSearch, events);
+                    break;
+                }
+                case "r":
+                    _cmdPendingRegister = true;
+                    EmitCmdLine(events);
+                    return;
+                case "q":
+                    _cmdPendingLiteral = true;
+                    EmitCmdLine(events);
+                    return;
+                case "v":
+                    InsertCmdText(ResolveCmdRegister("+", false), isSearch, events);
+                    break;
+                case "p":
+                    NavigateCmdHistory(older: true, filtered: false, isSearch, events);
+                    return;
+                case "n":
+                    NavigateCmdHistory(older: false, filtered: false, isSearch, events);
+                    return;
+                case "f":
+                    OpenCommandWindow(isSearch ? (_mode == VimMode.SearchForward ? '/' : '?') : ':', _cmdLine, events);
+                    return;
+                case "d" when !isSearch:
+                {
+                    var dir = _bufferManager.Current.FilePath is { } fp ? System.IO.Path.GetDirectoryName(fp) : null;
+                    var all = _exProcessor.GetCompletions(_cmdText[..CmdPos], dir);
+                    events.Add(VimEvent.CommandCompletionChanged(all, -1));
+                    return;
+                }
+                case "left":
+                    _cmdPos = PreviousCmdWordStart(CmdPos);
+                    break;
+                case "right":
+                    _cmdPos = NextCmdWordStart(CmdPos);
+                    break;
+                default:
+                    return;   // ほかの Ctrl は無視
+            }
+            EmitCmdLine(events);
+            return;
+        }
 
         switch (key)
         {
             case "Escape":
-                _cmdLine = "";
-                if (isSearch)
-                {
-                    MoveCursor(_searchOps.PreSearchCursor, events);
-                    // Restore highlights for the previous confirmed pattern (or clear)
-                    if (!string.IsNullOrEmpty(_searchOps.Pattern) && _config.Options.HlSearch)
-                    {
-                        var buf2 = _bufferManager.Current.Text;
-                        var ic2 = _searchOps.GetIgnoreCase(_searchOps.Pattern);
-                        var all2 = buf2.FindAll(_searchOps.Pattern, ic2);
-                        events.Add(VimEvent.SearchChanged(_searchOps.Pattern, all2.Count));
-                    }
-                    else
-                    {
-                        events.Add(VimEvent.SearchChanged("", 0));
-                    }
-                }
-                ChangeMode(VimMode.Normal, events);
-                EmitCmdLine(events);
+                CancelCommandLine(isSearch, events);
                 break;
             case "Return":
+                _cmdHistoryPrefix = null;
                 ExecuteCommandLine(events);
                 break;
             case "Back":
-                if (_cmdLine.Length > 0)
+                BackspaceCmd(isSearch, events);
+                break;
+            case "Delete":
+                if (CmdPos < _cmdText.Length)
                 {
-                    _cmdLine = _cmdLine[..^1];
-                    if (_cmdLine.Length == 0)
-                    {
-                        if (isSearch)
-                        {
-                            MoveCursor(_searchOps.PreSearchCursor, events);
-                            events.Add(VimEvent.SearchChanged("", 0));
-                        }
-                        ChangeMode(VimMode.Normal, events);
-                    }
-                    else if (isSearch && _config.Options.IncrSearch)
-                    {
-                        _searchOps.DoIncrSearch(_cmdLine, _mode == VimMode.SearchForward, events);
-                    }
+                    int pos = CmdPos;
+                    _cmdText = _cmdText.Remove(pos, 1);
+                    _cmdPos = pos;
+                    AfterCmdEdit(isSearch, events);
                 }
-                else ChangeMode(VimMode.Normal, events);
+                else if (_cmdText.Length > 0)
+                {
+                    BackspaceCmd(isSearch, events);   // 末尾の Delete は Vim と同じく手前を消す
+                    return;
+                }
                 EmitCmdLine(events);
                 break;
-            case "Up":
-                if (isSearch)
-                {
-                    var sprev = _exProcessor.SearchHistoryPrev();
-                    if (sprev != null) { _cmdLine = sprev; if (_config.Options.IncrSearch) _searchOps.DoIncrSearch(_cmdLine, _mode == VimMode.SearchForward, events); EmitCmdLine(events); }
-                }
-                else
-                {
-                    var prev = _exProcessor.HistoryPrev();
-                    if (prev != null) { _cmdLine = prev; EmitCmdLine(events); }
-                }
+            case "Left":
+                _cmdPos = shift ? PreviousCmdWordStart(CmdPos) : Math.Max(0, CmdPos - 1);
+                EmitCmdLine(events);
                 break;
-            case "Down":
-                if (isSearch)
-                {
-                    var snext = _exProcessor.SearchHistoryNext();
-                    if (snext != null) { _cmdLine = snext; if (_config.Options.IncrSearch) _searchOps.DoIncrSearch(_cmdLine, _mode == VimMode.SearchForward, events); EmitCmdLine(events); }
-                }
-                else
-                {
-                    var next = _exProcessor.HistoryNext();
-                    if (next != null) { _cmdLine = next; EmitCmdLine(events); }
-                }
+            case "Right":
+                _cmdPos = shift ? NextCmdWordStart(CmdPos) : Math.Min(_cmdText.Length, CmdPos + 1);
+                EmitCmdLine(events);
+                break;
+            case "Home":
+                _cmdPos = 0;
+                EmitCmdLine(events);
+                break;
+            case "End":
+                _cmdPos = -1;
+                EmitCmdLine(events);
+                break;
+            case "Insert" when shift:
+                InsertCmdText(ResolveCmdRegister("+", false), isSearch, events);
+                EmitCmdLine(events);
+                break;
+            case "Up" or "PageUp":
+                NavigateCmdHistory(older: true, filtered: key == "Up" && !shift, isSearch, events);
+                break;
+            case "Down" or "PageDown":
+                NavigateCmdHistory(older: false, filtered: key == "Down" && !shift, isSearch, events);
                 break;
             default:
-                if (key.Length == 1 && !ctrl)
-                {
-                    _cmdLine += key;
-                    if (isSearch && _config.Options.IncrSearch)
-                        _searchOps.DoIncrSearch(_cmdLine, _mode == VimMode.SearchForward, events);
-                }
+                if (key.Length == 1)
+                    InsertCmdText(key, isSearch, events);
                 EmitCmdLine(events);
                 break;
         }
     }
+
+    private void CancelCommandLine(bool isSearch, List<VimEvent> events)
+    {
+        _cmdLine = "";
+        _cmdHistoryPrefix = null;
+        if (isSearch)
+        {
+            MoveCursor(_searchOps.PreSearchCursor, events);
+            // Restore highlights for the previous confirmed pattern (or clear)
+            if (!string.IsNullOrEmpty(_searchOps.Pattern) && _config.Options.HlSearch)
+            {
+                var buf2 = _bufferManager.Current.Text;
+                var ic2 = _searchOps.GetIgnoreCase(_searchOps.Pattern);
+                var all2 = buf2.FindAll(_searchOps.Pattern, ic2);
+                events.Add(VimEvent.SearchChanged(_searchOps.Pattern, all2.Count));
+            }
+            else
+            {
+                events.Add(VimEvent.SearchChanged("", 0));
+            }
+        }
+        ChangeMode(VimMode.Normal, events);
+        EmitCmdLine(events);
+    }
+
+    private void BackspaceCmd(bool isSearch, List<VimEvent> events)
+    {
+        if (_cmdText.Length == 0)
+        {
+            // 空の欄で Backspace はコマンドラインを抜ける（Vim と同じ）
+            if (isSearch)
+            {
+                MoveCursor(_searchOps.PreSearchCursor, events);
+                events.Add(VimEvent.SearchChanged("", 0));
+            }
+            ChangeMode(VimMode.Normal, events);
+            EmitCmdLine(events);
+            return;
+        }
+        int pos = CmdPos;
+        if (pos > 0)
+        {
+            _cmdText = _cmdText.Remove(pos - 1, 1);
+            _cmdPos = pos - 1;
+        }
+        if (_cmdText.Length == 0)
+        {
+            if (isSearch)
+            {
+                MoveCursor(_searchOps.PreSearchCursor, events);
+                events.Add(VimEvent.SearchChanged("", 0));
+            }
+            ChangeMode(VimMode.Normal, events);
+        }
+        else if (isSearch && _config.Options.IncrSearch)
+        {
+            _searchOps.DoIncrSearch(_cmdLine, _mode == VimMode.SearchForward, events);
+        }
+        EmitCmdLine(events);
+    }
+
+    private void InsertCmdText(string text, bool isSearch, List<VimEvent> events)
+    {
+        if (text.Length == 0) return;
+        int pos = CmdPos;
+        _cmdText = _cmdText.Insert(pos, text);
+        _cmdPos = pos + text.Length;
+        AfterCmdEdit(isSearch, events);
+    }
+
+    private void AfterCmdEdit(bool isSearch, List<VimEvent> events)
+    {
+        if (isSearch && _config.Options.IncrSearch)
+            _searchOps.DoIncrSearch(_cmdText, _mode == VimMode.SearchForward, events);
+    }
+
+    // Ctrl-W：カーソルの手前の単語（キーワード文字の並び、なければ空白以外の並び）と、その前の空白を消す
+    private void DeleteCmdWordBefore(bool isSearch, List<VimEvent> events)
+    {
+        int pos = CmdPos;
+        int i = pos;
+        while (i > 0 && char.IsWhiteSpace(_cmdText[i - 1])) i--;
+        if (i > 0 && IsCmdKeyword(_cmdText[i - 1]))
+            while (i > 0 && IsCmdKeyword(_cmdText[i - 1])) i--;
+        else if (i > 0)
+            while (i > 0 && !IsCmdKeyword(_cmdText[i - 1]) && !char.IsWhiteSpace(_cmdText[i - 1])) i--;
+        _cmdText = _cmdText.Remove(i, pos - i);
+        _cmdPos = i;
+        AfterCmdEdit(isSearch, events);
+    }
+
+    private static bool IsCmdKeyword(char c) => char.IsLetterOrDigit(c) || c == '_';
+
+    private int PreviousCmdWordStart(int pos)
+    {
+        int i = pos;
+        while (i > 0 && char.IsWhiteSpace(_cmdText[i - 1])) i--;
+        while (i > 0 && !char.IsWhiteSpace(_cmdText[i - 1])) i--;
+        return i;
+    }
+
+    private int NextCmdWordStart(int pos)
+    {
+        int i = pos;
+        while (i < _cmdText.Length && !char.IsWhiteSpace(_cmdText[i])) i++;
+        while (i < _cmdText.Length && char.IsWhiteSpace(_cmdText[i])) i++;
+        return i;
+    }
+
+    // Ctrl-R の後のキー：レジスタ名、または Ctrl-W（単語）/ Ctrl-A（WORD）/ Ctrl-L（行）/ Ctrl-F（ファイル名）
+    private string ResolveCmdRegister(string key, bool ctrl)
+    {
+        var buf = _bufferManager.Current.Text;
+        var line = buf.GetLine(Math.Clamp(_cursor.Line, 0, buf.LineCount - 1));
+        if (ctrl)
+        {
+            switch (key.ToLowerInvariant())
+            {
+                case "w": return WordAt(line, _cursor.Column, keyword: true);
+                case "a": return WordAt(line, _cursor.Column, keyword: false);
+                case "l": return line;
+                case "f": return WordAt(line, _cursor.Column, keyword: false).Trim('"', '\'', '(', ')', '<', '>', ',');
+                default: return "";
+            }
+        }
+        if (key.Length != 1) return "";
+        var text = _registerManager.Get(key[0]).Text ?? "";
+        if (text.EndsWith('\n')) text = text[..^1];
+        return text.Replace("\r\n", "\n").Replace('\n', ' ');
+    }
+
+    private static string WordAt(string line, int col, bool keyword)
+    {
+        if (line.Length == 0) return "";
+        col = Math.Clamp(col, 0, line.Length - 1);
+        Func<char, bool> inWord = keyword ? IsCmdKeyword : c => !char.IsWhiteSpace(c);
+        // カーソルが単語の上でなければ、右へ最初の単語を探す（Vim の <cword> と同じ）
+        while (col < line.Length && !inWord(line[col])) col++;
+        if (col >= line.Length) return "";
+        int start = col, end = col;
+        while (start > 0 && inWord(line[start - 1])) start--;
+        while (end < line.Length && inWord(line[end])) end++;
+        return line[start..end];
+    }
+
+    // ↑↓：入力済みの書き出しで始まる履歴だけを辿る。Ctrl-P/N・Shift と PageUp/Down は全部を辿る。
+    private void NavigateCmdHistory(bool older, bool filtered, bool isSearch, List<VimEvent> events)
+    {
+        var history = isSearch ? _exProcessor.SearchHistory : _exProcessor.CommandHistory;
+        if (_cmdHistoryPrefix == null)
+        {
+            _cmdHistoryPrefix = filtered ? _cmdText[..CmdPos] : "";
+            _cmdHistoryIndex = -1;
+            _cmdHistoryOriginal = _cmdText;
+        }
+        var prefix = filtered ? _cmdHistoryPrefix : "";
+        int i = _cmdHistoryIndex;
+        while (true)
+        {
+            i += older ? 1 : -1;
+            if (i < 0)
+            {
+                // 一番新しい履歴より先は、打っていた文字へ戻る
+                _cmdHistoryIndex = -1;
+                _cmdLine = _cmdHistoryOriginal ?? "";
+                break;
+            }
+            if (i >= history.Count) return;   // それより古い履歴は無い
+            if (history[i].StartsWith(prefix, StringComparison.Ordinal))
+            {
+                _cmdHistoryIndex = i;
+                _cmdLine = history[i];
+                break;
+            }
+        }
+        if (isSearch && _config.Options.IncrSearch)
+            _searchOps.DoIncrSearch(_cmdLine, _mode == VimMode.SearchForward, events);
+        EmitCmdLine(events);
+    }
+
+    private string? _cmdHistoryOriginal;
+
 
     private void CycleCompletion(bool forward, List<VimEvent> events)
     {
@@ -3360,6 +3659,7 @@ internal sealed partial class VimEngineRuntime
             var cmdLine = _cmdLine;
             _cmdLine = "";
             ChangeMode(VimMode.Normal, events);
+            _exProcessor.AddHistory(cmdLine);   // :set なども含め、打った行をそのまま 1 つ
             ExecuteExCommand(cmdLine, events);
         }
         else // Search
@@ -4056,26 +4356,129 @@ internal sealed partial class VimEngineRuntime
         return new CursorPosition(line, GetFirstNonBlank(line));
     }
 
+    // 実行中の Ex 行のイベントの行き先（:g や | の中から入れ子で実行するときも同じ所へ積む）
+    private List<VimEvent>? _activeExEvents;
+    private ExCommands.SubstituteConfirmSession? _substituteConfirm;
+    private bool _substituteConfirmUndoTaken;
+
     private void ExecuteExCommand(string cmdLine, List<VimEvent> events)
     {
         _registerManager.SetLastCommand(cmdLine); // ":" register — last executed Ex command line
-        if (_autocmdRunner.TryExecuteConfigCommand(cmdLine, out var msg, out var err, out var optChanged))
+        var previous = _activeExEvents;
+        _activeExEvents = events;
+        try
+        {
+            foreach (var part in ExCommands.ExCommandLine.SplitBar(cmdLine))
+            {
+                if (part.Trim().Length == 0) continue;
+                if (!RunExCommand(part, events).Success) break;
+                if (_substituteConfirm != null) break;   // 残りは確認が済んでから…ではなく Vim と同じく打ち切る
+            }
+        }
+        finally
+        {
+            _activeExEvents = previous;
+        }
+    }
+
+    /// <summary>:g / :execute / ユーザー定義コマンド / | の中の 1 行。undo は外側の 1 回にまとめる。</summary>
+    private ExResult ExecuteNestedExCommand(string cmdLine, CursorPosition cursor)
+    {
+        var events = _activeExEvents ?? new List<VimEvent>();
+        _cursor = CurrentBuffer.Text.ClampCursor(cursor);
+        var suppress = _suppressSnapshot;
+        _suppressSnapshot = true;
+        try
+        {
+            ExResult last = new(true);
+            bool modified = false;
+            foreach (var part in ExCommands.ExCommandLine.SplitBar(cmdLine))
+            {
+                if (part.Trim().Length == 0) continue;
+                last = RunExCommand(part, events);
+                modified |= last.TextModified;
+                if (!last.Success) break;
+            }
+            return last with { TextModified = modified, Cursor = _cursor };
+        }
+        finally
+        {
+            _suppressSnapshot = suppress;
+        }
+    }
+
+    private ExResult RunExCommand(string part, List<VimEvent> events)
+    {
+        var (mods, rest) = ExCommands.ExCommandLine.ParseModifiers(part.Trim());
+        int eventStart = events.Count;
+        if (mods.NoAutocmd) _autocmdRunner.SuspendDepth++;
+        ExResult result;
+        try
+        {
+            result = RunExCommandCore(part, rest, mods, events);
+        }
+        finally
+        {
+            if (mods.NoAutocmd) _autocmdRunner.SuspendDepth--;
+        }
+
+        // :silent — メッセージを出さない（:silent! はエラーも）
+        if (mods.Silent)
+        {
+            for (int i = events.Count - 1; i >= eventStart; i--)
+            {
+                if (events[i] is StatusMessageEvent sm &&
+                    (mods.SilentErrors || !sm.Message.StartsWith("E", StringComparison.Ordinal)))
+                    events.RemoveAt(i);
+            }
+            if (mods.SilentErrors) result = result with { Success = true };
+        }
+        return result;
+    }
+
+    private ExResult RunExCommandCore(string part, string rest, ExCommands.ExModifiers mods, List<VimEvent> events)
+    {
+        var versionBefore = CurrentBuffer.Text.Version;
+
+        // :star[tinsert][!] / :stopi[nsert]
+        var start = System.Text.RegularExpressions.Regex.Match(rest, @"^star(?:t|ti|tin|tins|tinse|tinser|tinsert)?(?<bang>!)?$");
+        if (start.Success)
+        {
+            if (start.Groups["bang"].Success)
+                _cursor = new CursorPosition(_cursor.Line, CurrentBuffer.Text.GetLineLength(_cursor.Line));
+            EnterInsertMode(start.Groups["bang"].Success, events);
+            EmitCursor(events);
+            return new ExResult(true);
+        }
+        if (System.Text.RegularExpressions.Regex.IsMatch(rest, @"^stopi(?:n|ns|nse|nser|nsert)?$"))
+        {
+            if (_mode is VimMode.Insert or VimMode.Replace) ChangeMode(VimMode.Normal, events);
+            return new ExResult(true);
+        }
+
+        // :set ft= / :setf はプロセッサへ（言語の切り替えはホストに頼む）
+        bool fileTypeSet = System.Text.RegularExpressions.Regex.IsMatch(rest, @"^(?:set|se|setl|setlocal)\s+(?:ft|filetype)[=?]|^setf");
+        if (!fileTypeSet && _autocmdRunner.TryExecuteConfigCommand(rest, out var msg, out var err, out var optChanged))
         {
             if (err != null) EmitStatus(events, "E: " + err);
             else if (msg != null) EmitStatus(events, msg);
             if (optChanged) events.Add(VimEvent.OptionsChanged());
-            return;
+            return new ExResult(err == null);
         }
-        if (_normalCmdExecutor.TryExecute(cmdLine, events)) return;
+        if (_normalCmdExecutor.TryExecute(rest, events))
+            return new ExResult(true, TextModified: CurrentBuffer.Text.Version != versionBefore) { Cursor = _cursor };
+
+        ExResult? captured = null;
         _editTransactions.Execute(
             events,
             transaction =>
             {
-                var result = _exProcessor.Execute(cmdLine, _cursor);
+                var result = _exProcessor.ExecuteWithoutHistory(part, _cursor);
+                captured = result;
                 _registerManager.SetCurrentFileName(_bufferManager.Current.FilePath); // "%" — reflect buffer switches (:bn/:bp/:b/:bd)
                 if (!result.Success)
                 {
-                    EmitStatus(events, "E: " + result.Message);
+                    EmitStatus(events, "E: " + StripErrorPrefix(result.Message));
                     transaction.Rollback();
                 }
                 else if (result.Message != null)
@@ -4094,16 +4497,182 @@ internal sealed partial class VimEngineRuntime
                 // （続けて j を押すと元の行から動く）。Vim と同じくジャンプとして直前の位置 ' を置いて動かす。
                 if (result.Success && result.Event is CursorMovedEvent moved)
                 {
-                    _markManager.SetMark('\'', _cursor);
+                    if (!mods.KeepJumps) _markManager.SetMark('\'', _cursor);
                     _cursor = CurrentBuffer.Text.ClampCursor(moved.Position);
                     SetPreferredColumn(_cursor.Column);
                 }
+                else if (result.Success && result.Cursor is { } after)
+                {
+                    _cursor = CurrentBuffer.Text.ClampCursor(after);
+                    SetPreferredColumn(_cursor.Column);
+                }
                 transaction.Cursor = _cursor;
-                if (result.Event != null)
+                if (result.Event != null && result.Event is not CursorMovedEvent)
                     events.Add(result.Event);
+                else if (result.Event is CursorMovedEvent)
+                    events.Add(result.Event);
+                if (result.Events != null)
+                    events.AddRange(result.Events);
                 return result;
             },
             new EditTransactionOptions(EnforceReadOnly: false));
+
+        var final = captured ?? new ExResult(false);
+        if (final.Success && final.Continuation is ExCommands.SubstituteConfirmSession session)
+            BeginSubstituteConfirm(session, events);
+        return final with { TextModified = final.TextModified || CurrentBuffer.Text.Version != versionBefore };
+    }
+
+    // "E: E492: …" のように二重にならないよう、メッセージ側の "E: " は落とす
+    private static string StripErrorPrefix(string? message) =>
+        message != null && message.StartsWith("E: ", StringComparison.Ordinal) ? message[3..] : message ?? "";
+
+    // ── :s///c ──────────────────────────────────────────────────────────
+
+    private void BeginSubstituteConfirm(ExCommands.SubstituteConfirmSession session, List<VimEvent> events)
+    {
+        _substituteConfirm = session;
+        _substituteConfirmUndoTaken = false;
+        _pendingInput.Begin(new PendingInputState.SubstituteConfirm());
+        ShowSubstituteConfirmPrompt(events);
+    }
+
+    private void ShowSubstituteConfirmPrompt(List<VimEvent> events)
+    {
+        var s = _substituteConfirm!;
+        var (line, col, len) = s.Current;
+        _cursor = new CursorPosition(line, col);
+        EmitCursor(events);
+        events.Add(VimEvent.SelectionChanged(new Selection(
+            new CursorPosition(line, col), new CursorPosition(line, Math.Max(col, col + len - 1)), SelectionType.Character)));
+        EmitStatus(events, $"replace with {s.ReplacementPreview} (y/n/a/q/l/^E/^Y)?");
+    }
+
+    private void HandleSubstituteConfirmKey(string key, bool ctrl, List<VimEvent> events)
+    {
+        var s = _substituteConfirm;
+        if (s == null) { _pendingInput.Cancel(); return; }
+
+        if (ctrl && key is "e" or "E") { events.Add(VimEvent.ScrollLinesRequested(1)); return; }
+        if (ctrl && key is "y" or "Y") { events.Add(VimEvent.ScrollLinesRequested(-1)); return; }
+        if (ctrl && key is "c" or "C" || key == "Escape" || key == "q") { FinishSubstituteConfirm(events); return; }
+        if (ctrl) return;
+
+        switch (key)
+        {
+            case "y":
+                ReplaceConfirmed(events, all: false);
+                AdvanceSubstituteConfirm(events);
+                break;
+            case "l":
+                ReplaceConfirmed(events, all: false);
+                FinishSubstituteConfirm(events);
+                break;
+            case "n":
+                s.SkipCurrent();
+                AdvanceSubstituteConfirm(events);
+                break;
+            case "a":
+                ReplaceConfirmed(events, all: true);
+                FinishSubstituteConfirm(events);
+                break;
+        }
+    }
+
+    private void ReplaceConfirmed(List<VimEvent> events, bool all)
+    {
+        var s = _substituteConfirm!;
+        _editTransactions.Execute(events, transaction =>
+        {
+            s.ReplaceCurrent();
+            while (all && s.MoveNext()) s.ReplaceCurrent();
+            transaction.CreateUndoSnapshot = !_substituteConfirmUndoTaken;   // 確認中の置換は 1 回の undo にまとめる
+            transaction.Cursor = _cursor;
+            return null;
+        }, new EditTransactionOptions(EnforceReadOnly: false));
+        _substituteConfirmUndoTaken = true;
+    }
+
+    private void AdvanceSubstituteConfirm(List<VimEvent> events)
+    {
+        if (_substituteConfirm!.MoveNext()) ShowSubstituteConfirmPrompt(events);
+        else FinishSubstituteConfirm(events);
+    }
+
+    private void FinishSubstituteConfirm(List<VimEvent> events)
+    {
+        var s = _substituteConfirm;
+        _substituteConfirm = null;
+        _pendingInput.Cancel();
+        events.Add(VimEvent.SelectionChanged(null));
+        if (s == null) return;
+        if (s.LastChangedLine >= 0)
+        {
+            int line = Math.Clamp(s.LastChangedLine, 0, CurrentBuffer.Text.LineCount - 1);
+            _cursor = new CursorPosition(line, ExCommands.SubstituteCommands.FirstNonBlank(CurrentBuffer.Text.GetLine(line)));
+            EmitCursor(events);
+        }
+        EmitStatus(events, s.Replaced > 0 ? $"{s.Replaced} substitution(s) made" : "");
+    }
+
+    // ── :! :r !cmd :w !cmd の結果を受け取る ──────────────────────────────────
+
+    public IReadOnlyList<VimEvent> CompleteShellCommand(ShellCommandRequest request, string output, string? error)
+    {
+        var events = new List<VimEvent>();
+        if (error != null)
+        {
+            EmitStatus(events, "E: " + error);
+            return events;
+        }
+        if (request.Mode is ShellCommandMode.Show or ShellCommandMode.Write)
+        {
+            var text = output.Replace("\r\n", "\n").TrimEnd('\n');
+            EmitStatus(events, text.Length == 0 ? $":!{request.Command}" : text);
+            return events;
+        }
+
+        if (CurrentBuffer.Id != request.BufferId && request.BufferId != 0 || CurrentBuffer.Text.Version != request.BufferVersion)
+        {
+            EmitStatus(events, "E: コマンドの実行中に本文が変わったので、出力は当てませんでした");
+            return events;
+        }
+
+        var lines = SplitShellOutput(output);
+        _editTransactions.Execute(events, transaction =>
+        {
+            var buf = CurrentBuffer.Text;
+            if (request.Mode == ShellCommandMode.Filter && request.StartLine == 0 && request.EndLine >= buf.LineCount - 1)
+            {
+                buf.ReplaceAll(string.Join('\n', lines));
+                _cursor = new CursorPosition(0, 0);
+            }
+            else if (request.Mode == ShellCommandMode.Filter)
+            {
+                buf.DeleteLines(request.StartLine, request.EndLine);
+                buf.InsertLines(request.StartLine - 1, lines);
+                _cursor = new CursorPosition(Math.Clamp(request.StartLine, 0, buf.LineCount - 1), 0);
+            }
+            else
+            {
+                buf.InsertLines(request.StartLine, lines);
+                _cursor = new CursorPosition(Math.Clamp(request.StartLine + 1, 0, buf.LineCount - 1), 0);
+            }
+            transaction.Cursor = _cursor;
+            return null;
+        }, new EditTransactionOptions(EnforceReadOnly: false));
+        EmitStatus(events, request.Mode == ShellCommandMode.Filter
+            ? $"{lines.Length} line(s) filtered"
+            : $"{lines.Length} line(s) inserted");
+        return events;
+    }
+
+    private static string[] SplitShellOutput(string output)
+    {
+        // 末尾の改行を 1 つだけ落とす（意図した空行は残す）
+        if (output.EndsWith("\r\n", StringComparison.Ordinal)) output = output[..^2];
+        else if (output.EndsWith('\n')) output = output[..^1];
+        return output.Replace("\r\n", "\n").Split('\n');
     }
 
     private void SwitchToAlternateBuffer(List<VimEvent> events)
@@ -4252,7 +4821,14 @@ internal sealed partial class VimEngineRuntime
     // ─────────────── Event helpers ───────────────
     private void EmitCursor(List<VimEvent> events) => events.Add(VimEvent.CursorMoved(_cursor));
     private void EmitText(List<VimEvent> events) { _syntaxEngine.Invalidate(); events.Add(VimEvent.TextChanged()); events.Add(VimEvent.CursorMoved(_cursor)); }
-    private void EmitStatus(List<VimEvent> events, string msg) { _statusMsg = msg; events.Add(VimEvent.StatusMessage(msg)); }
+    private void EmitStatus(List<VimEvent> events, string msg)
+    {
+        _statusMsg = msg;
+        events.Add(VimEvent.StatusMessage(msg));
+        // :messages — モード表示（-- INSERT -- など）は残さない
+        if (msg.Length > 0 && !msg.StartsWith("--", StringComparison.Ordinal) && !msg.StartsWith("replace with ", StringComparison.Ordinal))
+            _exProcessor?.AddMessage(msg);
+    }
 
     /// <summary>Emit Ctrl+G / g&lt;C-g&gt; file-info status message.</summary>
     private void EmitFileInfo(List<VimEvent> events, bool brief)
@@ -4261,7 +4837,7 @@ internal sealed partial class VimEngineRuntime
     private void EmitCmdLine(List<VimEvent> events)
     {
         var prefix = _mode switch { VimMode.Command => ":", VimMode.SearchForward => "/", VimMode.SearchBackward => "?", _ => "" };
-        events.Add(VimEvent.CommandLineChanged(prefix + _cmdLine));
+        events.Add(VimEvent.CommandLineChanged(prefix + _cmdLine, _mode is VimMode.Command or VimMode.SearchForward or VimMode.SearchBackward ? prefix.Length + CmdPos : -1));
         if (_mode == VimMode.Command)
             events.Add(VimEvent.SubstitutePreviewChanged(_exProcessor.GetSubstitutePreview(_cmdLine, _cursor)));
         else

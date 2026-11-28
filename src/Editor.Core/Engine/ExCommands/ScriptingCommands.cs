@@ -618,6 +618,9 @@ public class ScriptingCommands(
         return false;
     }
 
+    /// <summary>Evaluates a Vim script expression (used by :s with a \= replacement).</summary>
+    public string Evaluate(string expr) => EvalExpr(expr);
+
     private string EvalExpr(string expr)
     {
         expr = expr.Trim();
