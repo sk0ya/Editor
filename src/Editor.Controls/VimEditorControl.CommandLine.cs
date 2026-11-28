@@ -39,6 +39,23 @@ public partial class VimEditorControl
     /// <summary>How long :! may run before it is stopped.</summary>
     public TimeSpan ShellCommandTimeout { get; set; } = TimeSpan.FromSeconds(60);
 
+    /// <summary>
+    /// :source — Vim script（vimrc の書き方）をこのエディタの設定へ読み込んで効かせる（:set :map :hi :command …）。
+    /// ファイルを開く・閉じる行（セッション）はホストが別に扱う。読めなければ false。
+    /// </summary>
+    public bool SourceScript(string path)
+    {
+        if (!System.IO.File.Exists(path))
+        {
+            ShowMessageOnBar($"E: E484: Can't open file {path}");
+            return false;
+        }
+        _engine.Config.SourceFile(path);
+        ProcessVimEvents([VimEvent.OptionsChanged(), VimEvent.HighlightChanged("")]);
+        ShowMessageOnBar($"\"{path}\" を読み込みました");
+        return true;
+    }
+
     // ── 複数行のメッセージ ────────────────────────────────────────────
 
     private void ShowMessageOnBar(string message)

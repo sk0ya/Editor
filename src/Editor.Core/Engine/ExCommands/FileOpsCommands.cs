@@ -151,7 +151,7 @@ public class FileOpsCommands(
                 result = new ExResult(false, "No write since last change (add ! to override)");
                 return true;
             }
-            result = new ExResult(true, null, VimEvent.OpenFileRequested(rest));
+            result = new ExResult(true, null, VimEvent.OpenFileRequested(Resolve(rest)));
             return true;
         }
 

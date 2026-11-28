@@ -423,7 +423,8 @@ public class ExCommandProcessorTests
 
         Assert.True(result.Success);
         var evt = Assert.IsType<OpenFileRequestedEvent>(result.Event);
-        Assert.Equal("other.txt", evt.FilePath);
+        Assert.Equal("other.txt", Path.GetFileName(evt.FilePath));
+        Assert.True(Path.IsPathRooted(evt.FilePath));   // 作業フォルダーから解いた絶対パス
     }
 
     // ── 'hidden' option ────────────────────────────────────────────────────
@@ -441,7 +442,8 @@ public class ExCommandProcessorTests
 
         Assert.True(result.Success);
         var evt = Assert.IsType<OpenFileRequestedEvent>(result.Event);
-        Assert.Equal("other.txt", evt.FilePath);
+        Assert.Equal("other.txt", Path.GetFileName(evt.FilePath));
+        Assert.True(Path.IsPathRooted(evt.FilePath));   // 作業フォルダーから解いた絶対パス
     }
 
     [Fact]

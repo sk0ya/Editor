@@ -7075,20 +7075,26 @@ public partial class VimEditorControl : UserControl, Editor.Controls.Ime.IEditor
                     GotoHostQuickfix(qge.Index);
                     QuickfixGotoRequested?.Invoke(this, qge.Index);
                     break;
+                // location list：ホストが持つならホストへ、持たないならこの窓（今のファイル）で持つ
                 case VimEventType.LocationListOpenRequested:
-                    LocationListOpenRequested?.Invoke(this, EventArgs.Empty);
+                    if (HostHandlesLocationList) LocationListOpenRequested?.Invoke(this, EventArgs.Empty);
+                    else OpenLocationList();
                     break;
                 case VimEventType.LocationListCloseRequested:
-                    LocationListCloseRequested?.Invoke(this, EventArgs.Empty);
+                    if (HostHandlesLocationList) LocationListCloseRequested?.Invoke(this, EventArgs.Empty);
+                    else ActiveStatusBar.HideMessage();
                     break;
                 case VimEventType.LocationListNextRequested when evt is LocationListNextEvent lne:
-                    LocationListNextRequested?.Invoke(this, lne.Count);
+                    if (HostHandlesLocationList) LocationListNextRequested?.Invoke(this, lne.Count);
+                    else StepLocation(lne.Count);
                     break;
                 case VimEventType.LocationListPrevRequested when evt is LocationListPrevEvent lpe:
-                    LocationListPrevRequested?.Invoke(this, lpe.Count);
+                    if (HostHandlesLocationList) LocationListPrevRequested?.Invoke(this, lpe.Count);
+                    else StepLocation(-lpe.Count);
                     break;
                 case VimEventType.LocationListGotoRequested when evt is LocationListGotoEvent lge:
-                    LocationListGotoRequested?.Invoke(this, lge.Index);
+                    if (HostHandlesLocationList) LocationListGotoRequested?.Invoke(this, lge.Index);
+                    else GotoLocation(lge.Index);
                     break;
                 case VimEventType.GrepRequested when evt is GrepRequestedEvent gre:
                     GrepRequested?.Invoke(this, new GrepRequestedEventArgs(gre.Pattern, gre.FileGlob, gre.IgnoreCase));
@@ -7140,7 +7146,8 @@ public partial class VimEditorControl : UserControl, Editor.Controls.Ime.IEditor
                     WindowCommandRequested?.Invoke(this, wcmd);
                     break;
                 case VimEventType.ListCommandRequested when evt is ListCommandRequestedEvent lcmd:
-                    ListCommandRequested?.Invoke(this, lcmd);
+                    if (lcmd.LocationList) HandleLocationListCommand(lcmd);
+                    else ListCommandRequested?.Invoke(this, lcmd);
                     break;
                 case VimEventType.ShellCommandRequested when evt is ShellCommandRequestedEvent shell:
                     RunShellCommand(shell.Request);

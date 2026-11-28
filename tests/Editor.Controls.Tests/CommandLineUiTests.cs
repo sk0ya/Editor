@@ -121,6 +121,25 @@ public sealed class CommandLineUiTests
         });
 
     [Fact]
+    public void Location_list_from_lvimgrep_steps_through_this_file()
+        => WithEditor((editor, bar) =>
+        {
+            editor.SetText("x\nfoo 1\ny\nfoo 2");
+            Keys(editor, ":lvimgrep /foo/");
+            editor.ProcessKey("Return", false, false, false);
+            Assert.Equal(1, editor.Engine.Cursor.Line);
+            Keys(editor, ":lnext");
+            editor.ProcessKey("Return", false, false, false);
+            Assert.Equal(3, editor.Engine.Cursor.Line);
+            Keys(editor, ":lnext");
+            editor.ProcessKey("Return", false, false, false);
+            Assert.Contains("E553", bar.CurrentStatus);
+            Keys(editor, ":lopen");
+            editor.ProcessKey("Return", false, false, false);
+            Assert.Contains("foo 2", bar.CurrentMessage);
+        });
+
+    [Fact]
     public void Shell_filter_runs_off_the_ui_thread_and_comes_back()
         => WithEditor((editor, bar) =>
         {
