@@ -1155,6 +1155,38 @@ public partial class EditorCanvas : FrameworkElement
         ScrollMetricsChanged?.Invoke();
     }
 
+    private Brush? _spacerHatch;
+    private Brush? _spacerHatchSource;
+
+    /// <summary>差分の空き行に重ねる斜線（行番号の色を薄くした 45° の線を 8px おきに敷き詰める）。テーマが変わるまで使い回す。</summary>
+    private Brush SpacerHatchBrush()
+    {
+        var source = Theme.LineNumberFg;
+        if (_spacerHatch is not null && ReferenceEquals(_spacerHatchSource, source))
+            return _spacerHatch;
+        var color = source is SolidColorBrush solid ? solid.Color : Colors.Gray;
+        var pen = new Pen(new SolidColorBrush(Color.FromArgb(0x55, color.R, color.G, color.B)), 1);
+        pen.Freeze();
+        var lines = new GeometryGroup();
+        lines.Children.Add(new LineGeometry(new Point(0, 8), new Point(8, 0)));
+        lines.Children.Add(new LineGeometry(new Point(-1, 1), new Point(1, -1)));
+        lines.Children.Add(new LineGeometry(new Point(7, 9), new Point(9, 7)));
+        var drawing = new GeometryDrawing(null, pen, lines);
+        var brush = new DrawingBrush(drawing)
+        {
+            TileMode = TileMode.Tile,
+            Viewport = new Rect(0, 0, 8, 8),
+            ViewportUnits = BrushMappingMode.Absolute,
+            Viewbox = new Rect(0, 0, 8, 8),
+            ViewboxUnits = BrushMappingMode.Absolute,
+            Stretch = Stretch.None,
+        };
+        brush.Freeze();
+        _spacerHatchSource = source;
+        _spacerHatch = brush;
+        return brush;
+    }
+
     private int GetWrapSegmentLength(string lineText, int startCol, double maxWidth)
     {
         if (startCol >= lineText.Length) return 0;
@@ -2004,7 +2036,13 @@ public partial class EditorCanvas : FrameworkElement
                 if (_showLineNumbers)
                     dc.DrawRectangle(Theme.LineNumberBg, null, new Rect(0, y, gutterWidth, _lineHeight));
                 if (size.Width > textLeft)
-                    dc.DrawRectangle(Theme.DiffSpacerBg, null, new Rect(textLeft, y, size.Width - textLeft, _lineHeight));
+                {
+                    var band = new Rect(textLeft, y, size.Width - textLeft, _lineHeight);
+                    dc.DrawRectangle(Theme.DiffSpacerBg, null, band);
+                    // 斜線を重ねる。平らな帯だけだと、テーマによっては本文の空行と見分けられない
+                    // （「ここには行が無い＝反対側で足された／消えた」が伝わらない）。
+                    dc.DrawRectangle(SpacerHatchBrush(), null, band);
+                }
                 continue;
             }
 
