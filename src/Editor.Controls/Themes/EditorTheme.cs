@@ -365,6 +365,87 @@ public class EditorTheme
         _ => Dark
     };
 
+    // :highlight のグループ → 上書きするテーマの色（前景, 背景）
+    private static readonly Dictionary<string, (string? Fg, string? Bg)> HighlightTargets = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["Normal"] = (nameof(Foreground), nameof(Background)),
+        ["Cursor"] = (nameof(CursorForeground), nameof(CursorBackground)),
+        ["CursorLine"] = (null, nameof(CurrentLineBg)),
+        ["CursorLineNr"] = (nameof(CurrentLineNumberFg), null),
+        ["LineNr"] = (nameof(LineNumberFg), nameof(LineNumberBg)),
+        ["Visual"] = (null, nameof(SelectionBg)),
+        ["Search"] = (null, nameof(SearchHighlightBg)),
+        ["IncSearch"] = (null, nameof(SearchHighlightBg)),
+        ["CurSearch"] = (null, nameof(SearchHighlightBg)),
+        ["MatchParen"] = (null, nameof(MatchingBracketBackground)),
+        ["ColorColumn"] = (null, nameof(ColorColumnBrush)),
+        ["NonText"] = (nameof(ListCharBrush), null),
+        ["SpecialKey"] = (nameof(ListCharBrush), null),
+        ["Whitespace"] = (nameof(ListCharBrush), null),
+        ["StatusLine"] = (nameof(StatusBarFg), nameof(StatusBarNormal)),
+        ["Comment"] = (nameof(TokenComment), null),
+        ["String"] = (nameof(TokenString), null),
+        ["Constant"] = (nameof(TokenNumber), null),
+        ["Number"] = (nameof(TokenNumber), null),
+        ["Keyword"] = (nameof(TokenKeyword), null),
+        ["Statement"] = (nameof(TokenKeyword), null),
+        ["Conditional"] = (nameof(TokenKeyword), null),
+        ["Repeat"] = (nameof(TokenKeyword), null),
+        ["PreProc"] = (nameof(TokenPreprocessor), null),
+        ["Include"] = (nameof(TokenPreprocessor), null),
+        ["Define"] = (nameof(TokenPreprocessor), null),
+        ["Type"] = (nameof(TokenType), null),
+        ["StorageClass"] = (nameof(TokenType), null),
+        ["Structure"] = (nameof(TokenType), null),
+        ["Function"] = (nameof(TokenFunction), null),
+        ["Identifier"] = (nameof(TokenIdentifier), null),
+        ["Special"] = (nameof(TokenAttribute), null),
+        ["Underlined"] = (nameof(LinkColor), null),
+        ["Directory"] = (nameof(LinkColor), null),
+        ["Error"] = (nameof(DiagnosticError), null),
+        ["ErrorMsg"] = (nameof(DiagnosticError), null),
+        ["DiagnosticError"] = (nameof(DiagnosticError), null),
+        ["WarningMsg"] = (nameof(DiagnosticWarning), null),
+        ["DiagnosticWarn"] = (nameof(DiagnosticWarning), null),
+        ["DiagnosticInfo"] = (nameof(DiagnosticInfo), null),
+        ["DiagnosticHint"] = (nameof(DiagnosticHint), null),
+        ["DiffAdd"] = (null, nameof(DiffAddedLineBg)),
+        ["DiffDelete"] = (null, nameof(DiffRemovedLineBg)),
+        ["DiffChange"] = (null, nameof(DiffAddedChangeBg)),
+        ["DiffText"] = (null, nameof(DiffAddedChangeBg)),
+    };
+
+    /// <summary>
+    /// :highlight で上書きした色を重ねたテーマ。何も上書きしていなければ自分を返す。
+    /// 読めない色の名前は飛ばす（:highlight の時点で弾いているので、ここへ来るのは WPF が知らない名前だけ）。
+    /// </summary>
+    public EditorTheme WithHighlights(Editor.Core.Config.HighlightTable? highlights)
+    {
+        if (highlights == null || highlights.Groups.Count == 0) return this;
+        var copy = (EditorTheme)MemberwiseClone();
+        foreach (var (group, targets) in HighlightTargets)
+        {
+            var spec = highlights.Resolve(group);
+            if (spec == null) continue;
+            SetBrush(copy, targets.Fg, spec.Foreground);
+            SetBrush(copy, targets.Bg, spec.Background);
+        }
+        return copy;
+    }
+
+    private static void SetBrush(EditorTheme theme, string? property, string? colour)
+    {
+        if (property == null || colour == null) return;
+        try
+        {
+            if (ColorConverter.ConvertFromString(colour) is not Color c) return;
+            var brush = new SolidColorBrush(c);
+            brush.Freeze();
+            typeof(EditorTheme).GetProperty(property)?.SetValue(theme, brush);
+        }
+        catch (FormatException) { }
+    }
+
     public EditorTheme WithBackground(Color bg)
     {
         var darker = Color.FromRgb(

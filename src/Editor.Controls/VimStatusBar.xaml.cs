@@ -65,6 +65,16 @@ public partial class VimStatusBar : UserControl
         BranchText.Foreground = t.Foreground;
         WildmenuBorder.Background = t.CurrentLineBg;
         WildmenuText.Foreground = t.Foreground;
+        MessageBorder.Background = t.Background;
+        MessageBorder.BorderBrush = t.IndentGuideBrush;
+        MessageText.Foreground = t.Foreground;
+        MessageHint.Foreground = t.Foreground;
+        CommandWindowBorder.Background = t.Background;
+        CommandWindowBorder.BorderBrush = t.IndentGuideBrush;
+        CommandWindowTitle.Foreground = t.Foreground;
+        CommandWindowStatus.Foreground = t.Foreground;
+        CommandWindowText.Foreground = t.Foreground;
+        RenderCommandLine();
         UpdateMode(_mode, _vimEnabled, _showMode);
     }
 
@@ -87,6 +97,11 @@ public partial class VimStatusBar : UserControl
         BranchText.FontSize   = 12 * ratio;
         PosText.FontSize      = 12 * ratio;
         WildmenuText.FontSize = 12 * ratio;
+        MessageText.FontSize  = 12 * ratio;
+        MessageHint.FontSize  = 11 * ratio;
+        CommandWindowTitle.FontSize  = 11 * ratio;
+        CommandWindowStatus.FontSize = 11 * ratio;
+        CommandWindowText.FontSize   = 13 * ratio;
         StatusGrid.MinHeight  = 24 * ratio;
     }
 
@@ -221,14 +236,101 @@ public partial class VimStatusBar : UserControl
     internal string CurrentStatus => StatusText.Text;
 
     private string _commandLine = "";
+    private int _commandCursor = -1;
     private string _commandComposition = "";
     private Run? _compositionRun;
+    private Run? _caretRun;
 
-    public void UpdateCommandLine(string text)
+    public void UpdateCommandLine(string text) => UpdateCommandLine(text, -1);
+
+    /// <summary>
+    /// コマンドラインの文字と、キャレットの位置（文字の添字、プロンプトの ":" を含む。-1 は入力中でない）。
+    /// キャレットの文字は反転で見せる（末尾なら反転した空白）。
+    /// </summary>
+    public void UpdateCommandLine(string text, int cursor)
     {
         _commandLine = text ?? "";
+        _commandCursor = cursor;
         RenderCommandLine();
     }
+
+    /// <summary>Caret index currently shown on the command line. Exposed for tests.</summary>
+    internal int CurrentCommandCursor => _commandCursor < 0 ? _commandLine.Length : Math.Min(_commandCursor, _commandLine.Length);
+
+    // ── 複数行のメッセージ ─────────────────────────────────────────
+
+    /// <summary>Whether the multi-line message list is open.</summary>
+    public bool IsMessageOpen => MessageBorder.Visibility == Visibility.Visible;
+
+    /// <summary>Shows a multi-line message above the bar. <paramref name="maxHeight"/> bounds the list (it scrolls beyond).</summary>
+    public void ShowMessage(string text, double maxHeight)
+    {
+        MessageText.Text = text;
+        MessageScroll.MaxHeight = Math.Max(48, maxHeight);
+        MessageScroll.ScrollToTop();
+        MessageBorder.Visibility = Visibility.Visible;
+    }
+
+    public void HideMessage()
+    {
+        if (MessageBorder.Visibility != Visibility.Visible) return;
+        MessageBorder.Visibility = Visibility.Collapsed;
+        MessageText.Text = "";
+    }
+
+    /// <summary>The multi-line message shown now (empty when closed). Exposed for tests.</summary>
+    internal string CurrentMessage => IsMessageOpen ? MessageText.Text : "";
+
+    // ── 履歴窓 ────────────────────────────────────────────────────
+
+    public bool IsCommandWindowOpen => CommandWindowBorder.Visibility == Visibility.Visible;
+
+    /// <summary>
+    /// 履歴窓を描く。<paramref name="lines"/> は見える行だけ、<paramref name="cursorLine"/>/<paramref name="cursorColumn"/> はその中の位置。
+    /// <paramref name="insert"/> なら下線のキャレット、そうでなければ反転のブロック。
+    /// </summary>
+    public void ShowCommandWindow(string title, IReadOnlyList<string> lines, int cursorLine, int cursorColumn, bool insert, string status)
+    {
+        CommandWindowTitle.Text = title;
+        CommandWindowStatus.Text = status;
+        CommandWindowStatus.Visibility = string.IsNullOrEmpty(status) ? Visibility.Collapsed : Visibility.Visible;
+        CommandWindowText.Inlines.Clear();
+        for (int i = 0; i < lines.Count; i++)
+        {
+            if (i > 0) CommandWindowText.Inlines.Add(new LineBreak());
+            var line = lines[i];
+            if (i != cursorLine)
+            {
+                CommandWindowText.Inlines.Add(new Run(line.Length == 0 ? " " : line));
+                continue;
+            }
+            int col = Math.Clamp(cursorColumn, 0, line.Length);
+            if (col > 0) CommandWindowText.Inlines.Add(new Run(line[..col]));
+            var caret = new Run(col < line.Length ? line[col].ToString() : " ");
+            if (insert)
+                caret.TextDecorations = TextDecorations.Underline;
+            else
+            {
+                caret.Background = _theme.CursorBackground;
+                caret.Foreground = _theme.CursorForeground;
+            }
+            CommandWindowText.Inlines.Add(caret);
+            if (col + 1 < line.Length) CommandWindowText.Inlines.Add(new Run(line[(col + 1)..]));
+        }
+        CommandWindowBorder.Visibility = Visibility.Visible;
+    }
+
+    public void HideCommandWindow()
+    {
+        CommandWindowBorder.Visibility = Visibility.Collapsed;
+        CommandWindowText.Inlines.Clear();
+    }
+
+    /// <summary>Text shown in the command window (lines joined by a newline). Exposed for tests.</summary>
+    internal string CurrentCommandWindowText =>
+        IsCommandWindowOpen
+            ? string.Concat(CommandWindowText.Inlines.Select(i => i is Run r ? r.Text : "\n"))
+            : "";
 
     /// <summary>
     /// コマンドライン（<c>:</c> <c>/</c> <c>?</c>）で IME が組み立て中の文字。確定するまでは
@@ -249,7 +351,7 @@ public partial class VimStatusBar : UserControl
         if (!CommandText.IsVisible) return false;
         try
         {
-            var pointer = _compositionRun?.ContentStart ?? CommandText.ContentEnd;
+            var pointer = _compositionRun?.ContentStart ?? _caretRun?.ContentStart ?? CommandText.ContentEnd;
             var local = pointer.GetCharacterRect(LogicalDirection.Forward);
             if (local.IsEmpty) return false;
             var top = CommandText.PointToScreen(local.TopLeft);
@@ -263,7 +365,10 @@ public partial class VimStatusBar : UserControl
     /// <summary>コマンドライン欄に今見えている文字（組み立て中の文字を含む）。テスト用。</summary>
     internal string CurrentCommandLineText
         => CommandText.Visibility == Visibility.Visible
-            ? string.Concat(CommandText.Inlines.OfType<Run>().Select(r => r.Text))
+            ? string.Concat(CommandText.Inlines.OfType<Run>()
+                // 末尾のキャレットは反転した空白（文字ではない）なので含めない
+                .Where(r => !(ReferenceEquals(r, _caretRun) && CurrentCommandCursor >= _commandLine.Length))
+                .Select(r => r.Text))
             : "";
 
     /// <summary>下線付きで重ねている組み立て中の文字。テスト用。</summary>
@@ -280,12 +385,31 @@ public partial class VimStatusBar : UserControl
         }
 
         CommandText.Inlines.Clear();
-        CommandText.Inlines.Add(new Run(_commandLine));
         _compositionRun = null;
+        _caretRun = null;
+        // 入力中（キャレット位置が来ている）のときだけキャレットを描く
+        bool editing = _commandCursor >= 0;
+        int caret = CurrentCommandCursor;
+        if (caret > 0) CommandText.Inlines.Add(new Run(_commandLine[..caret]));
         if (_commandComposition.Length > 0)
         {
+            // IME の組み立て中の文字はキャレットの位置に下線で差し込む
             _compositionRun = new Run(_commandComposition) { TextDecorations = TextDecorations.Underline };
             CommandText.Inlines.Add(_compositionRun);
+        }
+        if (editing)
+        {
+            _caretRun = new Run(caret < _commandLine.Length ? _commandLine[caret].ToString() : " ")
+            {
+                Background = _theme.CursorBackground,
+                Foreground = _theme.CursorForeground,
+            };
+            CommandText.Inlines.Add(_caretRun);
+            if (caret + 1 < _commandLine.Length) CommandText.Inlines.Add(new Run(_commandLine[(caret + 1)..]));
+        }
+        else if (caret < _commandLine.Length)
+        {
+            CommandText.Inlines.Add(new Run(_commandLine[caret..]));
         }
         CommandText.Visibility = Visibility.Visible;
         FileInfoPanel.Visibility = Visibility.Collapsed;

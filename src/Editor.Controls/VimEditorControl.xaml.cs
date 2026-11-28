@@ -33,9 +33,11 @@ public class SaveRequestedEventArgs(string? filePath, bool isVirtual = false, st
     /// <summary>The id returned by <see cref="VimEditorControl.OpenVirtualDocument"/>, or null for file-backed buffers.</summary>
     public string? DocumentId { get; } = documentId;
 }
-public class QuitRequestedEventArgs(bool force) : EventArgs
+public class QuitRequestedEventArgs(bool force, bool afterWrite = false) : EventArgs
 {
     public bool Force { get; } = force;
+    /// <summary>:wqa / :xa — close once the saves just requested (SaveRequested / the workbench) have finished.</summary>
+    public bool AfterWrite { get; } = afterWrite;
 }
 public class OpenFileRequestedEventArgs(string filePath, int line = 0, int column = 0) : EventArgs
 {
@@ -87,9 +89,11 @@ public class WindowNavRequestedEventArgs(WindowNavDir dir) : EventArgs
 {
     public WindowNavDir Dir { get; } = dir;
 }
-public class WindowCloseRequestedEventArgs(bool force) : EventArgs
+public class WindowCloseRequestedEventArgs(bool force, bool afterWrite = false) : EventArgs
 {
     public bool Force { get; } = force;
+    /// <summary>:wq / :x / ZZ — close once the save just requested through SaveRequested has finished.</summary>
+    public bool AfterWrite { get; } = afterWrite;
 }
 public class CloseTabRequestedEventArgs(bool force) : EventArgs
 {
@@ -1201,10 +1205,8 @@ public partial class VimEditorControl : UserControl, Editor.Controls.Ime.IEditor
         ActiveStatusBar.UpdateStatus(msg);
     }
 
-    public void ShowStatusMessage(string message)
-    {
-        ActiveStatusBar.UpdateStatus(message);
-    }
+    /// <summary>Shows a message on the status bar; a multi-line one opens the message list above it.</summary>
+    public void ShowStatusMessage(string message) => ShowMessageOnBar(message ?? "");
 
     private void OnLspBreadcrumbChanged(string breadcrumb)
     {
@@ -3239,14 +3241,15 @@ public partial class VimEditorControl : UserControl, Editor.Controls.Ime.IEditor
     /// </summary>
     public EditorTheme Theme
     {
-        get => _theme;
+        get => _hostTheme ?? _theme;
         set => SetTheme(value);
     }
 
     /// <summary>Applies a color theme to the editor and all of its chrome.</summary>
     public void SetTheme(EditorTheme theme)
     {
-        _theme = theme ?? throw new ArgumentNullException(nameof(theme));
+        _hostTheme = theme ?? throw new ArgumentNullException(nameof(theme));
+        _theme = _hostTheme.WithHighlights(_engine.Config.Highlights);   // :highlight の上書きを重ねる
         ApplyTheme();
     }
 
@@ -3571,6 +3574,7 @@ public partial class VimEditorControl : UserControl, Editor.Controls.Ime.IEditor
 
     private void OnCanvasMouseClicked(int line, int col)
     {
+        HideMessageOnMouse();
         Canvas.Focus();
         // Clicking into this editor makes it the active IME target. Re-point TSF focus to
         // our store regardless of where WPF thinks keyboard focus is (shared window HWND).
@@ -5056,7 +5060,7 @@ public partial class VimEditorControl : UserControl, Editor.Controls.Ime.IEditor
         return true;
     }
 
-    private void ProcessKey(string key, bool ctrl, bool shift, bool alt)
+    internal void ProcessKey(string key, bool ctrl, bool shift, bool alt)
     {
         // Never let a single keystroke crash the host app. A bug anywhere in the engine or the
         // event handling would otherwise surface as an unhandled exception and take the process
@@ -5074,6 +5078,13 @@ public partial class VimEditorControl : UserControl, Editor.Controls.Ime.IEditor
 
     private void ProcessKeyCore(string key, bool ctrl, bool shift, bool alt)
     {
+        // 複数行のメッセージが開いていれば、まず閉じる（Enter・Esc・Space はそれだけ）
+        if (TryConsumeMessageKey(key, ctrl))
+            return;
+        // 履歴窓（q:）が開いている間のキーは、その中の編集へ
+        if (TryHandleCommandWindowKey(key, ctrl, shift, alt))
+            return;
+
         Canvas.ResetCursorBlink();
         ClearSelectionRangeState();
 
@@ -6916,10 +6927,10 @@ public partial class VimEditorControl : UserControl, Editor.Controls.Ime.IEditor
                     SelectionChanged?.Invoke(this, BuildSelectionInfo());
                     break;
                 case VimEventType.StatusMessage when evt is StatusMessageEvent sme:
-                    ActiveStatusBar.UpdateStatus(sme.Message);
+                    ShowStatusMessage(sme.Message);
                     break;
                 case VimEventType.CommandLineChanged when evt is CommandLineChangedEvent cle:
-                    ActiveStatusBar.UpdateCommandLine(cle.Text);
+                    ActiveStatusBar.UpdateCommandLine(cle.Text, cle.Cursor);
                     // Hide completions when command line is cleared
                     if (string.IsNullOrEmpty(cle.Text))
                         ActiveStatusBar.HideCompletions();
@@ -6941,7 +6952,7 @@ public partial class VimEditorControl : UserControl, Editor.Controls.Ime.IEditor
                     break;
                 }
                 case VimEventType.QuitRequested when evt is QuitRequestedEvent qre:
-                    QuitRequested?.Invoke(this, new QuitRequestedEventArgs(qre.Force));
+                    QuitRequested?.Invoke(this, new QuitRequestedEventArgs(qre.Force, qre.AfterWrite));
                     break;
                 case VimEventType.OpenFileRequested when evt is OpenFileRequestedEvent ofre:
                     OpenFileRequested?.Invoke(this, new OpenFileRequestedEventArgs(ofre.FilePath));
@@ -6977,7 +6988,7 @@ public partial class VimEditorControl : UserControl, Editor.Controls.Ime.IEditor
                     WindowNavRequested?.Invoke(this, new WindowNavRequestedEventArgs(wnre.Dir));
                     break;
                 case VimEventType.WindowCloseRequested when evt is WindowCloseRequestedEvent wcre:
-                    WindowCloseRequested?.Invoke(this, new WindowCloseRequestedEventArgs(wcre.Force));
+                    WindowCloseRequested?.Invoke(this, new WindowCloseRequestedEventArgs(wcre.Force, wcre.AfterWrite));
                     break;
                 case VimEventType.NextTabRequested:
                     NextTabRequested?.Invoke(this, EventArgs.Empty);
@@ -7124,6 +7135,25 @@ public partial class VimEditorControl : UserControl, Editor.Controls.Ime.IEditor
                     break;
                 case VimEventType.FoldsChanged:
                     needFullUpdate = true;
+                    break;
+                case VimEventType.WindowCommandRequested when evt is WindowCommandRequestedEvent wcmd:
+                    WindowCommandRequested?.Invoke(this, wcmd);
+                    break;
+                case VimEventType.ListCommandRequested when evt is ListCommandRequestedEvent lcmd:
+                    ListCommandRequested?.Invoke(this, lcmd);
+                    break;
+                case VimEventType.ShellCommandRequested when evt is ShellCommandRequestedEvent shell:
+                    RunShellCommand(shell.Request);
+                    break;
+                case VimEventType.HighlightChanged:
+                    ReapplyHighlights();
+                    needFullUpdate = true;
+                    break;
+                case VimEventType.FileTypeRequested when evt is FileTypeRequestedEvent ft:
+                    ApplyFileType(ft.FileType);
+                    break;
+                case VimEventType.CommandWindowRequested when evt is CommandWindowRequestedEvent cw:
+                    OpenCommandWindow(cw);
                     break;
                 case VimEventType.OptionsChanged:
                     ApplyFoldMethod();

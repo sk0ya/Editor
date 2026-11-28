@@ -107,10 +107,12 @@ public partial class VimEditorControl
             new(_hostQuickfixIndex, _hostQuickfixItems[_hostQuickfixIndex]));
     }
 
-    private void GotoHostQuickfix(int oneBasedIndex)
+    // :cc N は 0 始まりの添字（N - 1）で来る。-1（:cc だけ）は今の項目をもう一度。
+    private void GotoHostQuickfix(int index)
     {
-        if (oneBasedIndex < 1 || oneBasedIndex > _hostQuickfixItems.Count) return;
-        _hostQuickfixIndex = oneBasedIndex - 1;
+        if (index < 0) index = Math.Max(0, _hostQuickfixIndex);
+        if (index >= _hostQuickfixItems.Count) return;
+        _hostQuickfixIndex = index;
         HostQuickfixNavigationRequested?.Invoke(this,
             new(_hostQuickfixIndex, _hostQuickfixItems[_hostQuickfixIndex]));
     }

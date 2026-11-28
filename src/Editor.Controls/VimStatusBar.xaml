@@ -4,6 +4,31 @@
              xmlns:local="clr-namespace:Editor.Controls">
     <StackPanel>
 
+    <!-- 複数行のメッセージ（:ls :reg :marks :help :messages :g//p …）。1 行の帯に収まらないものだけここに並べる。
+         Enter・Esc・Space で閉じ、ほかのキーは閉じてからそのまま効く（VimEditorControl が受ける）。 -->
+    <Border x:Name="MessageBorder" Padding="8,4" Visibility="Collapsed" BorderThickness="0,1,0,0">
+        <DockPanel>
+            <TextBlock x:Name="MessageHint" DockPanel.Dock="Bottom" Margin="0,4,0,0"
+                       FontFamily="Cascadia Code, Consolas" FontSize="11"
+                       Text="Enter・Esc・Space で閉じる"/>
+            <ScrollViewer x:Name="MessageScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto"
+                          Focusable="False">
+                <TextBlock x:Name="MessageText" FontFamily="Cascadia Code, Consolas" FontSize="12"/>
+            </ScrollViewer>
+        </DockPanel>
+    </Border>
+
+    <!-- コマンドの履歴窓（q: / q/ / Ctrl+F）。中は小さな Vim の編集で、Normal の Enter でその行を実行する。 -->
+    <Border x:Name="CommandWindowBorder" Padding="8,4" Visibility="Collapsed" BorderThickness="0,1,0,0">
+        <DockPanel>
+            <TextBlock x:Name="CommandWindowTitle" DockPanel.Dock="Top" Margin="0,0,0,4"
+                       FontFamily="Cascadia Code, Consolas" FontSize="11"/>
+            <TextBlock x:Name="CommandWindowStatus" DockPanel.Dock="Bottom" Margin="0,4,0,0"
+                       FontFamily="Cascadia Code, Consolas" FontSize="11"/>
+            <TextBlock x:Name="CommandWindowText" FontFamily="Cascadia Code, Consolas" FontSize="13"/>
+        </DockPanel>
+    </Border>
+
     <!-- Wildmenu completion bar (hidden when no completions) -->
     <Border x:Name="WildmenuBorder" Padding="6,2" Visibility="Collapsed">
         <TextBlock x:Name="WildmenuText"
