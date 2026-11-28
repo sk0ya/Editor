@@ -264,7 +264,7 @@ internal sealed partial class VimEngineRuntime
         _keyBindings = keyBindings ?? engineServices.KeyBindings;
         _normalCommands = normalCommands ?? engineServices.NormalCommands;
         _keyInput = new KeyInputPipeline(owner, _keyBindings, () => _mode, GetMapsForMode,
-            () => !string.IsNullOrEmpty(_commandParser.Buffer), ProcessResolvedStroke);
+            IsCommandContinuationPending, ProcessResolvedStroke);
         _modeCoordinator = new ModeCoordinator(
             [
                 new NormalModeController(AdaptModeHandler(ProcessNormalModeInputCore)),
@@ -311,6 +311,15 @@ internal sealed partial class VimEngineRuntime
         _exProcessor.Highlights = _config.Highlights;
         _exProcessor.UserCommands = _config.UserCommands;
         _exProcessor.NestedExecute = ExecuteNestedExCommand;
+    }
+
+    // コマンドの途中（q f t r m ' ` @ g z d c y > < … の後）か。回数（3）やレジスタ指定（"a、"a3）だけなら途中ではない
+    // ＝そのあとの打鍵にも Normal の割り当てを当てる。
+    private bool IsCommandContinuationPending()
+    {
+        var buffer = _commandParser.Buffer;
+        if (string.IsNullOrEmpty(buffer)) return false;
+        return buffer == "\"" || !System.Text.RegularExpressions.Regex.IsMatch(buffer, "^(\"[^\"])?[0-9]*$");
     }
 
     private BuiltInNormalCommandDispatcher CreateBuiltInNormalCommands()
@@ -1052,6 +1061,7 @@ internal sealed partial class VimEngineRuntime
             ChangeMode(VimMode.Normal, events);
             EmitCmdLine(events);
         }
+        EmitStatus(events, "");   // 打ちかけの q を消す
         events.Add(VimEvent.CommandWindowRequested(kind, history, current));
     }
 
@@ -1667,7 +1677,11 @@ internal sealed partial class VimEngineRuntime
         if (state == CommandState.Incomplete)
         {
             if (_config.Options.ShowCmd)
-                EmitStatus(events, _commandParser.Buffer);
+            {
+                // 打ちかけのキー（showcmd）は :messages に残さない
+                _statusMsg = _commandParser.Buffer;
+                events.Add(VimEvent.StatusMessage(_commandParser.Buffer));
+            }
             return;
         }
         if (state == CommandState.Invalid || cmd == null)

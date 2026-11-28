@@ -85,6 +85,11 @@ public sealed class CommandLineUiTests
             Assert.False(editor.IsCommandWindowOpen);
             Assert.False(bar.IsCommandWindowOpen);
             Assert.Equal("a\nb", editor.Text);
+
+            // nnoremap : ; があっても q: で開く（q の後の 1 文字には割り当てを当てない）
+            editor.Engine.Config.ParseCommand("nnoremap : ;");
+            Keys(editor, "q:");
+            Assert.True(editor.IsCommandWindowOpen, "q: with ':' remapped");
         });
 
     [Fact]

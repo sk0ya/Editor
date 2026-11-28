@@ -739,6 +739,30 @@ public class ExCommandCompletenessTests
     }
 
     [Fact]
+    public void NormalMaps_AreNotAppliedToCommandContinuations()
+    {
+        // nnoremap : ; / nnoremap j gj があっても、q: の : や dj の j は割り当てない（Vim と同じ）
+        var config = new VimConfig();
+        config.ParseCommand("nnoremap : ;");
+        config.ParseCommand("nnoremap ; :");
+        config.ParseCommand("nnoremap j gj");
+        var engine = new VimEngine(config);
+        engine.SetText("a\nb\nc\nd");
+
+        engine.ProcessKey("q");
+        Assert.Single(engine.ProcessKey(":").OfType<CommandWindowRequestedEvent>());
+
+        engine.ProcessKey("d");
+        engine.ProcessKey("j");
+        Assert.Equal("c\nd", Text(engine));
+
+        // 回数の後は割り当てる（3; は 3: と同じく範囲付きのコマンドライン）
+        engine.ProcessKey("2");
+        engine.ProcessKey(";");
+        Assert.Equal(VimMode.Command, engine.Mode);
+    }
+
+    [Fact]
     public void CommandWindow_IsRequestedWithHistory_AndChosenLineRuns()
     {
         var engine = Engine("a\nb");

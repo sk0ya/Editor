@@ -86,6 +86,13 @@ internal sealed class KeyInputPipeline(
     private void ProcessMapping(VimKeyStroke stroke, List<VimEvent> events)
     {
         var maps = getMaps(getMode());
+        // コマンドの続き（q: の :、f の文字、gg の 2 打目、d の後の動き …）には Normal の割り当てを当てない（Vim と同じ）。
+        // 回数とレジスタ指定の後は当てる（isCommandParserPending がそれを除いて答える）。
+        if (_mappingInput.Count == 0 && isCommandParserPending() && getMode() == VimMode.Normal)
+        {
+            dispatchResolved(stroke, events);
+            return;
+        }
         if ((maps is null || maps.Count == 0) && _mappingInput.Count == 0)
         {
             dispatchResolved(stroke, events);

@@ -3458,9 +3458,35 @@ public partial class VimEditorControl : UserControl, Editor.Controls.Ime.IEditor
     /// </summary>
     public void SyncStatusBar()
     {
+        bool claimed = false;
         if (_sharedStatusBar is { } shared)
+        {
+            claimed = !ReferenceEquals(shared.Owner, this);
             shared.Owner = this;
+        }
         PushStatusBarState();
+        // 共有バーを別のエディタから受け継いだら、前の持ち主のコマンドライン・一覧・履歴窓を残さない
+        // （:cn で別のタブへ移ったとき、前のタブの「:cn」が出たままになっていた）。
+        if (claimed)
+            PushCommandLineState();
+    }
+
+    private void PushCommandLineState()
+    {
+        var bar = ActiveStatusBar;
+        var mode = _engine.Mode;
+        if (IsCommandLineMode(mode))
+        {
+            var prompt = mode switch { VimMode.SearchForward => "/", VimMode.SearchBackward => "?", _ => ":" };
+            bar.UpdateCommandLine(prompt + _engine.CommandLine, prompt.Length + _engine.CommandLineCursor);
+        }
+        else
+        {
+            bar.UpdateCommandLine("", -1);
+        }
+        bar.HideMessage();
+        if (_commandWindow != null) RenderCommandWindow();
+        else bar.HideCommandWindow();
     }
 
     /// <summary>
@@ -4367,14 +4393,16 @@ public partial class VimEditorControl : UserControl, Editor.Controls.Ime.IEditor
         // VimEnabled. Skipped mid Ctrl+X Ctrl+F path-completion cycling, where Ctrl+F
         // instead advances to the next candidate (see the ctrlXMode handling below).
         bool ctrlDown = (e.KeyboardDevice.Modifiers & ModifierKeys.Control) != 0;
-        if (ctrlDown && actualKey == Key.F && !(_pathCompletionManager.Visible && mode == VimMode.Insert))
+        // コマンドライン（: / ?）と履歴窓では Ctrl+F・Ctrl+H は Vim のもの（履歴窓を開く・1 文字消す）。
+        bool vimOwnsCtrlKeys = IsCommandLineMode(mode) || _commandWindow != null;
+        if (ctrlDown && actualKey == Key.F && !vimOwnsCtrlKeys && !(_pathCompletionManager.Visible && mode == VimMode.Insert))
         {
             ShowFindReplace(_findBarVisible && ReplaceRow.Visibility == Visibility.Visible);
             _keyDownHandledByVim = true;
             e.Handled = true;
             return;
         }
-        if (ctrlDown && actualKey == Key.H)
+        if (ctrlDown && actualKey == Key.H && !vimOwnsCtrlKeys)
         {
             ShowFindReplace(withReplace: true);
             _keyDownHandledByVim = true;
