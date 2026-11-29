@@ -39,6 +39,8 @@ public static class ShellCommandRunner
             CreateNoWindow = true,
             StandardOutputEncoding = Encoding.UTF8,
             StandardErrorEncoding = Encoding.UTF8,
+            // 入力も BOM 無しの UTF-8 で（既定はコンソールの符号化に従い、コンソールの無いホストでは化ける）
+            StandardInputEncoding = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false),
         };
         if (request.WorkingDirectory is { } wd && Directory.Exists(wd)) psi.WorkingDirectory = wd;
         psi.ArgumentList.Add(windows ? "/c" : "-c");
@@ -53,7 +55,10 @@ public static class ShellCommandRunner
         errThread.Start();
         try
         {
-            if (request.Input != null) process.StandardInput.Write(request.Input);
+            // Windows では行を CRLF で渡す（Vim と同じ）。LF だけだと sort.exe などが偶数バイトの入力を
+            // UTF-16 と取り違え、"b\na\n" が "??" の 1 行になる
+            if (request.Input != null)
+                process.StandardInput.Write(windows ? request.Input.Replace("\r\n", "\n").Replace("\n", "\r\n") : request.Input);
             process.StandardInput.Close();
         }
         catch (IOException) { /* 入力を読まずに終わったコマンド */ }
