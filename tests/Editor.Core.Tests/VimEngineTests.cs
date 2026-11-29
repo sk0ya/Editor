@@ -3067,11 +3067,12 @@ public class VimEngineTests
 
         var events = engine.SetSearchHighlight("foo");
 
-        Assert.Equal("foo", engine.SearchPattern);
+        // ホストの語は文字どおりに探すよう \V で切ったパターンになる
+        Assert.Equal(@"\Vfoo", engine.SearchPattern);
         Assert.Equal(before, engine.Cursor); // cursor unchanged
         var changed = Assert.IsType<SearchResultChangedEvent>(
             events.Single(e => e.Type == VimEventType.SearchResultChanged));
-        Assert.Equal("foo", changed.Pattern);
+        Assert.Equal(@"\Vfoo", changed.Pattern);
         Assert.Equal(2, changed.MatchCount);
     }
 
@@ -3095,7 +3096,7 @@ public class VimEngineTests
         var engine = CreateEngine("foo bar");
         var events = engine.SetSearchHighlight("zzz");
 
-        Assert.Equal("zzz", engine.SearchPattern);
+        Assert.Equal(@"\Vzzz", engine.SearchPattern);
         var changed = Assert.IsType<SearchResultChangedEvent>(
             events.Single(e => e.Type == VimEventType.SearchResultChanged));
         Assert.Equal(0, changed.MatchCount);

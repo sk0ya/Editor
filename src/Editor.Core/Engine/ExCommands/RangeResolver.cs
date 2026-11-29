@@ -328,9 +328,28 @@ public class RangeResolver(
         try
         {
             var dotnet = VimRegex.ToDotNetPattern(pattern, out var caseOverride, lastReplacement);
-            bool ic = caseOverride ?? (ignoreCase && !(smartCase && pattern.Any(char.IsUpper)));
+            bool ic = caseOverride ?? (ignoreCase && !(smartCase && HasUppercase(pattern)));
             return new Regex(dotnet, ic ? RegexOptions.IgnoreCase : RegexOptions.None);
         }
         catch (Exception ex) { error = $"Invalid pattern: {ex.Message}"; return null; }
+    }
+
+    /// <summary>
+    /// smartcase の「大文字を含む」：\ の後ろの文字（\S・\U・\C …）は数えない（Vim の pat_has_uppercase と同じ）。
+    /// </summary>
+    public static bool HasUppercase(string pattern)
+    {
+        for (int i = 0; i < pattern.Length; i++)
+        {
+            char c = pattern[i];
+            if (c == '\\')
+            {
+                // \_x・\%x は 2 文字先まで飛ばす
+                if (i + 2 < pattern.Length && pattern[i + 1] is '_' or '%') i += 2; else i++;
+                continue;
+            }
+            if (char.IsUpper(c)) return true;
+        }
+        return false;
     }
 }

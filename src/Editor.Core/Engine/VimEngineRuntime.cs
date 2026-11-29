@@ -154,6 +154,9 @@ internal sealed partial class VimEngineRuntime
     /// <summary>Caret index in <see cref="CommandLine"/> (without the prompt).</summary>
     public int CommandLineCursor => CmdPos;
     public string SearchPattern => _searchOps.Pattern;
+
+    /// <summary>Vim のパターンに当たる所すべて（hlsearch の塗り用。読めないパターンなら空）。</summary>
+    public List<SearchMatch> FindSearchMatches(string pattern) => _searchOps.FindAll(pattern);
     public string StatusMessage => _statusMsg;
     public VimOptions Options => _config.Options;
     public VimConfig Config => _config;
@@ -1077,8 +1080,7 @@ internal sealed partial class VimEngineRuntime
         }
         else
         {
-            _searchOps.Pattern = line;
-            _searchOps.Forward = kind == '/';
+            _searchOps.SetFromCommandLine(line, kind == '/');
             _searchOps.PreSearchCursor = _cursor;
             if (line.Length > 0) _exProcessor.AddSearchHistory(line);
             _searchOps.DoSearch(_cursor, _searchOps.Forward, events);
@@ -3466,10 +3468,7 @@ internal sealed partial class VimEngineRuntime
             // Restore highlights for the previous confirmed pattern (or clear)
             if (!string.IsNullOrEmpty(_searchOps.Pattern) && _config.Options.HlSearch)
             {
-                var buf2 = _bufferManager.Current.Text;
-                var ic2 = _searchOps.GetIgnoreCase(_searchOps.Pattern);
-                var all2 = buf2.FindAll(_searchOps.Pattern, ic2);
-                events.Add(VimEvent.SearchChanged(_searchOps.Pattern, all2.Count));
+                events.Add(VimEvent.SearchChanged(_searchOps.Pattern, _searchOps.CountMatches(_searchOps.Pattern)));
             }
             else
             {
@@ -3678,8 +3677,7 @@ internal sealed partial class VimEngineRuntime
         }
         else // Search
         {
-            _searchOps.Pattern = _cmdLine;
-            _searchOps.Forward = _mode == VimMode.SearchForward;
+            _searchOps.SetFromCommandLine(_cmdLine, _mode == VimMode.SearchForward);
             if (!string.IsNullOrEmpty(_cmdLine))
                 _exProcessor.AddSearchHistory(_cmdLine);
             _cmdLine = "";
@@ -3695,19 +3693,19 @@ internal sealed partial class VimEngineRuntime
     /// matches get highlighted (honouring <c>hlsearch</c>/<c>ignorecase</c>/<c>smartcase</c>),
     /// but WITHOUT moving the cursor or recording search history. Pass an empty
     /// string to clear the highlight. Intended for hosts that want to highlight a
-    /// query (e.g. a grep hit opened from a sidebar) in the buffer. Matching is the
-    /// same literal substring matching as <c>hlsearch</c>, so regex patterns are
-    /// treated literally.
+    /// query (e.g. a grep hit opened from a sidebar) in the buffer. The text is matched
+    /// literally (stored as a very-nomagic <c>\V</c> pattern), unlike <c>/</c>, which
+    /// reads a Vim regular expression.
     /// </summary>
     public IReadOnlyList<VimEvent> SetSearchHighlight(string pattern)
     {
         var events = new List<VimEvent>();
-        _searchOps.Pattern = pattern ?? "";
+        // ホストが渡すのは打った語そのもの：\V で切って文字どおりに探す（n / N もそのまま続く）
+        _searchOps.Pattern = SearchMatcher.Literal(pattern ?? "");
+        _searchOps.Offset = "";
         if (!string.IsNullOrEmpty(_searchOps.Pattern) && _config.Options.HlSearch)
         {
-            var ignoreCase = _searchOps.GetIgnoreCase(_searchOps.Pattern);
-            var all = _bufferManager.Current.Text.FindAll(_searchOps.Pattern, ignoreCase);
-            events.Add(VimEvent.SearchChanged(_searchOps.Pattern, all.Count));
+            events.Add(VimEvent.SearchChanged(_searchOps.Pattern, _searchOps.CountMatches(_searchOps.Pattern)));
         }
         else
         {

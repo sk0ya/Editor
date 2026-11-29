@@ -74,6 +74,9 @@ public class VimEngine
     public Selection? Selection => _runtime.Selection;
     public string CommandLine => _runtime.CommandLine;
     public string SearchPattern => _runtime.SearchPattern;
+
+    /// <summary>Vim のパターン（/ と同じ読み方）に当たる所すべて。hlsearch の塗りに使う。</summary>
+    public IReadOnlyList<SearchMatch> FindSearchMatches(string pattern) => _runtime.FindSearchMatches(pattern);
     public string StatusMessage => _runtime.StatusMessage;
     public VimOptions Options => _runtime.Options;
     public VimConfig Config => _runtime.Config;

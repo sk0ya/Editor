@@ -3144,7 +3144,7 @@ public partial class VimEditorControl : UserControl, Editor.Controls.Ime.IEditor
     /// <c>smartcase</c>), without moving the cursor or touching search history. Pass an
     /// empty string to clear. Useful for highlighting a query (e.g. a grep hit opened
     /// from a host's sidebar) — typically called right after <see cref="NavigateTo"/>.
-    /// Matching is literal substring (same as <c>hlsearch</c>), so regex is treated literally.
+    /// The text is matched literally (as <c>/\V…</c>); typed <c>/</c> searches read a Vim regex.
     /// </summary>
     public void HighlightSearch(string pattern)
     {
@@ -7343,15 +7343,11 @@ public partial class VimEditorControl : UserControl, Editor.Controls.Ime.IEditor
     {
         if (!_engine.Options.HlSearch || string.IsNullOrEmpty(pattern))
         {
-            Canvas.SetSearchMatches([], "");
+            Canvas.SetSearchMatches(Array.Empty<SearchMatch>(), "");
             return;
         }
-        var buf = _engine.CurrentBuffer.Text;
-        var ignoreCase = _engine.Options.SmartCase
-            ? !pattern.Any(char.IsUpper)
-            : _engine.Options.IgnoreCase;
-        var matches = buf.FindAll(pattern, ignoreCase);
-        Canvas.SetSearchMatches(matches, pattern);
+        // / と同じ Vim のパターンとして読む（当たりごとに長さが違う）
+        Canvas.SetSearchMatches(_engine.FindSearchMatches(pattern), pattern);
     }
 
     /// <summary>

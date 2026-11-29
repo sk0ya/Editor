@@ -54,7 +54,7 @@ public partial class EditorCanvas : FrameworkElement
     private Dictionary<int, SyntaxToken[]>? _tokensByLine;
     // 開始桁の順でない行（字句器の出力は普通は順どおり）だけ、並べ直したものを持つ。
     private readonly Dictionary<SyntaxToken[], SyntaxToken[]> _sortedTokens = new(ReferenceEqualityComparer.Instance);
-    private Dictionary<int, List<CursorPosition>> _searchMatchesByLine = [];
+    private Dictionary<int, List<SearchMatch>> _searchMatchesByLine = [];
     private string _searchPattern = "";
     private IReadOnlyDictionary<int, string> _substitutePreviewLines = new Dictionary<int, string>();
     private bool _showLineNumbers = true;
@@ -746,7 +746,12 @@ public partial class EditorCanvas : FrameworkElement
             return true;
         }
     }
-    public void SetSearchMatches(List<CursorPosition> matches, string pattern)
+    /// <summary>文字どおりの語の当たり（検索バー）。長さはどれも語の長さ。</summary>
+    public void SetSearchMatches(List<CursorPosition> matches, string pattern) =>
+        SetSearchMatches(matches.ConvertAll(m => new SearchMatch(m.Line, m.Column, pattern.Length)), pattern);
+
+    /// <summary>当たりごとに長さを持つ塗り（Vim の正規表現の検索）。</summary>
+    public void SetSearchMatches(IReadOnlyList<SearchMatch> matches, string pattern)
     {
         _searchPattern = pattern;
         _searchMatchesByLine = [];
@@ -2880,7 +2885,8 @@ public partial class EditorCanvas : FrameworkElement
         foreach (var match in lineMatches)
         {
             double hLeft = textLeft + GetVisualX(lineText, match.Column) - _scrollOffsetX;
-            int matchEnd = Math.Min(match.Column + _searchPattern.Length, lineText.Length);
+            // 幅の無い当たり（^ など）は Vim と同じく 1 文字ぶん塗る
+            int matchEnd = Math.Min(match.Column + Math.Max(1, match.Length), lineText.Length);
             double hWidth = GetVisualX(lineText, matchEnd) - GetVisualX(lineText, match.Column);
             dc.DrawRectangle(Theme.SearchHighlightBg, null, new Rect(hLeft, y, hWidth, _lineHeight));
         }
