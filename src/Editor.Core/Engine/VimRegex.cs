@@ -49,6 +49,28 @@ internal static class VimRegex
                 i++;
             }
 
+            // \_x：行の終わり（改行）にも当たる版。\_^ \_$ はどこでも行頭・行末、\_. は改行を含む任意の 1 文字
+            if (escaped && ch == '_' && i + 1 < pattern.Length)
+            {
+                char kind = pattern[i + 1];
+                i++;
+                switch (kind)
+                {
+                    case '^': sb.Append('^'); break;
+                    case '$': sb.Append('$'); break;
+                    case '.': sb.Append(@"[\s\S]"); break;
+                    case '[':
+                        if (!TryAppendCollection(pattern, ref i, sb, withNewline: true)) sb.Append(@"\[");
+                        break;
+                    default:
+                        var one = new StringBuilder();
+                        AppendEscapedClass(one, kind);
+                        sb.Append("(?:").Append(one).Append(@"|\n)");
+                        break;
+                }
+                continue;
+            }
+
             if (!escaped && mode == Mode.VeryMagic && ch == '%' && i + 1 < pattern.Length && pattern[i + 1] == '(')
             {
                 sb.Append("(?:");
@@ -190,23 +212,27 @@ internal static class VimRegex
     {
         switch (ch)
         {
-            case 's' or 'S' or 'd' or 'D' or 'w' or 'W' or 'n' or 't' or 'r':
+            // 行をまたいで探すとき（\n・\_x を含むパターン）も、\_ の付かない項目は改行に当たらない
+            case 's': sb.Append(@"[^\S\n]"); break;
+            case 'D': sb.Append(@"[^\d\n]"); break;
+            case 'W': sb.Append(@"[^\w\n]"); break;
+            case 'S' or 'd' or 'w' or 'n' or 't' or 'r':
                 sb.Append('\\').Append(ch);
                 break;
             case 'b': sb.Append(@"\x08"); break;
             case 'e': sb.Append(@"\x1B"); break;
             case 'a': sb.Append("[A-Za-z]"); break;
-            case 'A': sb.Append("[^A-Za-z]"); break;
+            case 'A': sb.Append(@"[^A-Za-z\n]"); break;
             case 'l': sb.Append("[a-z]"); break;
-            case 'L': sb.Append("[^a-z]"); break;
+            case 'L': sb.Append(@"[^a-z\n]"); break;
             case 'u': sb.Append("[A-Z]"); break;
-            case 'U': sb.Append("[^A-Z]"); break;
+            case 'U': sb.Append(@"[^A-Z\n]"); break;
             case 'x': sb.Append("[0-9A-Fa-f]"); break;
-            case 'X': sb.Append("[^0-9A-Fa-f]"); break;
+            case 'X': sb.Append(@"[^0-9A-Fa-f\n]"); break;
             case 'o': sb.Append("[0-7]"); break;
-            case 'O': sb.Append("[^0-7]"); break;
+            case 'O': sb.Append(@"[^0-7\n]"); break;
             case 'h': sb.Append("[A-Za-z_]"); break;
-            case 'H': sb.Append("[^A-Za-z_]"); break;
+            case 'H': sb.Append(@"[^A-Za-z_\n]"); break;
             case 'i' or 'k' or 'f' or 'p': sb.Append(@"[^\s]"); break;
             case 'I' or 'K' or 'F' or 'P': sb.Append(@"[^\s\d]"); break;
             case >= '1' and <= '9': sb.Append('\\').Append(ch); break;
@@ -241,11 +267,13 @@ internal static class VimRegex
     ];
 
     // [...] を写す。閉じ括弧が無ければ false（呼び出し側が文字の [ として扱う）。
-    private static bool TryAppendCollection(string pattern, ref int i, StringBuilder sb)
+    // [^...] は改行に当たらない（Vim と同じ）。\_[...] は改行にも当たる。
+    private static bool TryAppendCollection(string pattern, ref int i, StringBuilder sb, bool withNewline = false)
     {
         int j = i + 1;
         var body = new StringBuilder();
-        if (j < pattern.Length && pattern[j] == '^') { body.Append('^'); j++; }
+        bool negated = false;
+        if (j < pattern.Length && pattern[j] == '^') { body.Append('^'); j++; negated = true; }
         if (j < pattern.Length && pattern[j] == ']') { body.Append(@"\]"); j++; }
         while (j < pattern.Length && pattern[j] != ']')
         {
@@ -281,6 +309,7 @@ internal static class VimRegex
             j++;
         }
         if (j >= pattern.Length) return false;
+        if (negated != withNewline) body.Append(@"\n");   // [^…] は改行を外す・\_[…] は改行を足す
         sb.Append('[').Append(body).Append(']');
         i = j;
         return true;

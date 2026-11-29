@@ -7346,8 +7346,9 @@ public partial class VimEditorControl : UserControl, Editor.Controls.Ime.IEditor
             Canvas.SetSearchMatches(Array.Empty<SearchMatch>(), "");
             return;
         }
-        // / と同じ Vim のパターンとして読む（当たりごとに長さが違う）
-        Canvas.SetSearchMatches(_engine.FindSearchMatches(pattern), pattern);
+        // / と同じ Vim のパターンとして読む（当たりごとに長さが違う）。行をまたぐ当たりは行ごとの切れ端にして塗る
+        Canvas.SetSearchMatches(
+            SearchMatcher.SplitByLine(_engine.CurrentBuffer.Text, _engine.FindSearchMatches(pattern)), pattern);
     }
 
     /// <summary>

@@ -322,14 +322,14 @@ public class RangeResolver(
     /// Vim の正規表現から Regex を作る。\c / \C はフラグより優先、smartcase なら大文字を含むとき区別する。
     /// </summary>
     public static Regex? TryBuildRegex(string pattern, bool ignoreCase, out string? error, bool smartCase,
-        string? lastReplacement = null)
+        string? lastReplacement = null, RegexOptions extraOptions = RegexOptions.None)
     {
         error = null;
         try
         {
             var dotnet = VimRegex.ToDotNetPattern(pattern, out var caseOverride, lastReplacement);
             bool ic = caseOverride ?? (ignoreCase && !(smartCase && HasUppercase(pattern)));
-            return new Regex(dotnet, ic ? RegexOptions.IgnoreCase : RegexOptions.None);
+            return new Regex(dotnet, (ic ? RegexOptions.IgnoreCase : RegexOptions.None) | extraOptions);
         }
         catch (Exception ex) { error = $"Invalid pattern: {ex.Message}"; return null; }
     }

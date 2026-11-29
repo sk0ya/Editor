@@ -170,6 +170,74 @@ public class SearchRegexTests
         Assert.Equal(new CursorPosition(0, 0), engine.Cursor);   // axb には行かない（一周して元の所）
     }
 
+    // ── 行をまたぐ（\n・\_x）────────────────────────────────────────────
+
+    [Theory]
+    [InlineData(@"b\nc", 1, 1)]                 // 行末の b と次の行頭の c
+    [InlineData(@"b\n\s*c", 1, 1)]              // 字下げをはさんでも
+    [InlineData(@"{\_s*}", 3, 3)]               // 空の { } が行をまたぐ
+    [InlineData(@"x\_.\{-}z", 5, 0)]            // \_. は改行も含む（最短）
+    [InlineData(@"\_^c", 2, 0)]                 // \_^ はどこでも行頭
+    [InlineData(@"\n\n", 5, 1)]                 // 空行の手前
+    public void Patterns_with_newline_match_across_lines(string pattern, int line, int col)
+    {
+        var engine = Engine("start\nab\nc\nfn {\n}\nx1\n\ny2\nz");
+        if (pattern == @"b\n\s*c") engine.SetText("start\nab\n   c");
+        Search(engine, pattern);
+        Assert.Equal(new CursorPosition(line, col), engine.Cursor);
+    }
+
+    [Fact]
+    public void Plain_items_do_not_match_the_newline()
+    {
+        // [^x]・\s・\S は改行に当たらない（\_ を付けたときだけ）
+        var engine = Engine("x\na\nb");
+        Assert.StartsWith("E486", LastStatus(Search(engine, @"a[^x]b\|\nq")));
+        Assert.StartsWith("E486", LastStatus(Search(engine, @"a\sb\|\nq")));
+        Assert.StartsWith("E486", LastStatus(Search(engine, @"a\Sb\|\nq")));
+        Assert.Equal(new CursorPosition(0, 0), engine.Cursor);
+        Search(engine, @"a\_[^x]b");
+        Assert.Equal(new CursorPosition(1, 0), engine.Cursor);
+        engine.SetCursorPosition(new CursorPosition(0, 0));
+        Search(engine, @"a\_sb");
+        Assert.Equal(new CursorPosition(1, 0), engine.Cursor);
+    }
+
+    [Fact]
+    public void Newline_at_line_end_steps_with_n_and_N()
+    {
+        var engine = Engine("ab\ncd\nef");
+        Search(engine, @"\n");
+        Assert.Equal(new CursorPosition(0, 1), engine.Cursor);   // 改行は行末の文字の上に寄る
+        Keys(engine, "n");
+        Assert.Equal(new CursorPosition(1, 1), engine.Cursor);   // 同じ改行に留まらない
+        Keys(engine, "n");
+        Assert.Equal(new CursorPosition(0, 1), engine.Cursor);   // 一周
+        Keys(engine, "N");
+        Assert.Equal(new CursorPosition(1, 1), engine.Cursor);
+    }
+
+    [Fact]
+    public void Multi_line_count_highlight_pieces_and_gn()
+    {
+        var engine = Engine("foo(\n  bar)\nfoo(\n  baz)");
+        var events = Search(engine, @"(\n\s*ba");
+        Assert.Equal(2, events.OfType<SearchResultChangedEvent>().Last().MatchCount);
+        var matches = engine.FindSearchMatches(engine.SearchPattern);
+        var pieces = SearchMatcher.SplitByLine(engine.CurrentBuffer.Text, matches);
+        Assert.Equal(
+            [new SearchMatch(0, 3, 1), new SearchMatch(1, 0, 4), new SearchMatch(2, 3, 1), new SearchMatch(3, 0, 4)],
+            pieces);
+
+        Search(engine, @"(\n\s*bar/e");
+        Assert.Equal(new CursorPosition(1, 4), engine.Cursor);   // e は終わる行の桁
+
+        engine.SetCursorPosition(new CursorPosition(0, 0));
+        Search(engine, @"o(\n\s*");
+        Keys(engine, "dgn");
+        Assert.Equal("fobar)\nfoo(\n  baz)", engine.CurrentBuffer.Text.GetText());
+    }
+
     [Fact]
     public void Incremental_search_skips_an_unfinished_pattern()
     {

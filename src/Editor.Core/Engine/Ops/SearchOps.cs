@@ -1,4 +1,3 @@
-using System.Text.RegularExpressions;
 using Editor.Core.Buffer;
 using Editor.Core.Config;
 using Editor.Core.Engine.ExCommands;
@@ -109,11 +108,10 @@ public sealed class SearchOps(
             return;
         }
 
-        // 前の検索で着いた所にまだいるなら、その当たりの頭から次を探す（e+1 などで同じ当たりに留まらない）
+        // 前の検索で着いた所にまだいるなら、その当たりの頭から次を探す（e+1 や、行末の改行に当たって
+        // カーソルが手前の文字へ寄せられたときに、同じ当たりに留まらない）
         var offset = ParseOffset(Offset);
-        var origin = offset.Kind != OffsetKind.None && _lastLanding == cursor && _lastMatchStart.HasValue
-            ? _lastMatchStart.Value
-            : cursor;
+        var origin = _lastLanding == cursor && _lastMatchStart.HasValue ? _lastMatchStart.Value : cursor;
 
         var found = SearchMatcher.FindNext(buf, regex, origin, forward, options.WrapScan);
         if (found is not { } match)
@@ -165,23 +163,11 @@ public sealed class SearchOps(
         if (regex == null) return null;
 
         // カーソルが当たりの中（頭を含む）にいるなら、その当たり
-        var found = MatchCovering(buf, regex, cursor)
+        var found = SearchMatcher.MatchCovering(buf, regex, cursor)
                     ?? SearchMatcher.FindNext(buf, regex, cursor, forward, options.WrapScan);
         if (found is not { } match) return null;
         var start = new CursorPosition(match.Line, match.Column);
-        var end = new CursorPosition(match.Line, match.Column + Math.Max(1, match.Length) - 1);
-        return (start, buf.ClampCursor(end));
-    }
-
-    private static SearchMatch? MatchCovering(TextBuffer buf, Regex regex, CursorPosition cursor)
-    {
-        foreach (Match m in regex.Matches(buf.GetLine(cursor.Line)))
-        {
-            if (m.Index > cursor.Column) break;
-            if (cursor.Column < m.Index + Math.Max(1, m.Length))
-                return new SearchMatch(cursor.Line, m.Index, m.Length);
-        }
-        return null;
+        return (start, buf.ClampCursor(SearchMatcher.EndOf(buf, match)));
     }
 
     public void RepeatFind(CursorPosition cursor, bool reverse, List<VimEvent> events)
@@ -253,7 +239,7 @@ public sealed class SearchOps(
     private static CursorPosition ApplyOffset(TextBuffer buf, SearchMatch match, SearchOffset offset) => offset.Kind switch
     {
         OffsetKind.Line => new CursorPosition(Math.Clamp(match.Line + offset.N, 0, Math.Max(0, buf.LineCount - 1)), 0),
-        OffsetKind.End => MoveChars(buf, new CursorPosition(match.Line, match.Column + Math.Max(1, match.Length) - 1), offset.N),
+        OffsetKind.End => MoveChars(buf, SearchMatcher.EndOf(buf, match), offset.N),
         OffsetKind.Start => MoveChars(buf, new CursorPosition(match.Line, match.Column), offset.N),
         _ => buf.ClampCursor(new CursorPosition(match.Line, match.Column)),
     };
