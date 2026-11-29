@@ -506,25 +506,11 @@ public class ExCommandProcessor
             return listResult;
 
         // :split [file] :vsplit [file]（:vertical split も縦）
-        if (cmd == "split" || cmd == "sp" || cmd == "new" ||
-            cmd.StartsWith("split ") || cmd.StartsWith("sp ") || cmd.StartsWith("new "))
+        // Vim と同じく略し方はどれでも：sp[lit]・new・vs[plit]・vne[w]
+        if (TrySplitCommand(cmd, out var splitVertical, out var splitPath))
         {
-            var path = cmd.StartsWith("split ", StringComparison.Ordinal) ? cmd[6..].Trim()
-                     : cmd.StartsWith("sp ", StringComparison.Ordinal)    ? cmd[3..].Trim()
-                     : cmd.StartsWith("new ", StringComparison.Ordinal)   ? cmd[4..].Trim()
-                     : null;
-            return new ExResult(true, null, VimEvent.SplitRequested(modifiers.Vertical,
-                string.IsNullOrWhiteSpace(path) ? null : path));
-        }
-        if (cmd == "vsplit" || cmd == "vs" || cmd == "vnew" ||
-            cmd.StartsWith("vsplit ") || cmd.StartsWith("vs ") || cmd.StartsWith("vnew "))
-        {
-            var path = cmd.StartsWith("vsplit ", StringComparison.Ordinal) ? cmd[7..].Trim()
-                     : cmd.StartsWith("vs ", StringComparison.Ordinal)     ? cmd[3..].Trim()
-                     : cmd.StartsWith("vnew ", StringComparison.Ordinal)   ? cmd[5..].Trim()
-                     : null;
-            return new ExResult(true, null, VimEvent.SplitRequested(true,
-                string.IsNullOrWhiteSpace(path) ? null : path));
+            return new ExResult(true, null, VimEvent.SplitRequested(splitVertical || modifiers.Vertical,
+                string.IsNullOrWhiteSpace(splitPath) ? null : splitPath));
         }
 
         // :grep [!] {pattern} [{glob}]  /  :vimgrep [!] /{pattern}/[flags] [{glob}]
@@ -1401,7 +1387,29 @@ public class ExCommandProcessor
     ];
 
     private static readonly HashSet<string> FileCommands = new(StringComparer.Ordinal)
-        { "e", "e!", "edit", "edit!", "w", "write", "split", "sp", "vsplit", "vs", "new", "vnew", "tabnew", "tabedit", "tabe" };
+        { "e", "e!", "edit", "edit!", "w", "write", "split", "sp", "spl", "vsplit", "vs", "vsp", "new", "vnew", "vne",
+          "tabnew", "tabedit", "tabe" };
+
+    // 分割のコマンド名（最短の略し方・正式名・縦か）
+    private static readonly (string Min, string Full, bool Vertical)[] SplitCommands =
+        [("sp", "split", false), ("new", "new", false), ("vs", "vsplit", true), ("vne", "vnew", true)];
+
+    /// <summary>:sp・:spl・:split・:vs・:vsp・:vne … [file] を読む（Vim の略し方どおり）。</summary>
+    private static bool TrySplitCommand(string cmd, out bool vertical, out string? path)
+    {
+        vertical = false;
+        path = null;
+        int space = cmd.IndexOf(' ');
+        var name = space < 0 ? cmd : cmd[..space];
+        foreach (var (min, full, isVertical) in SplitCommands)
+        {
+            if (name.Length < min.Length || !full.StartsWith(name, StringComparison.Ordinal)) continue;
+            vertical = isVertical;
+            path = space < 0 ? null : cmd[(space + 1)..].Trim();
+            return true;
+        }
+        return false;
+    }
 
     private static readonly string[] KnownColorschemes = ["dracula", "nord", "tokyonight", "onedark", "dark", "light"];
 

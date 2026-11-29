@@ -782,4 +782,24 @@ public class ExCommandCompletenessTests
         Assert.Equal("x", fromCtrlF.Current);
         Assert.Equal(VimMode.Normal, engine.Mode);
     }
+
+    // ── 分割の略し方 ──────────────────────────────────────────────────────
+
+    [Theory]
+    [InlineData("sp", false, null)]
+    [InlineData("spl", false, null)]
+    [InlineData("split a.txt", false, "a.txt")]
+    [InlineData("new", false, null)]
+    [InlineData("vs", true, null)]
+    [InlineData("vsp", true, null)]
+    [InlineData("vspli b.txt", true, "b.txt")]
+    [InlineData("vne", true, null)]
+    [InlineData("vnew", true, null)]
+    [InlineData("vert sp", true, null)]
+    public void Split_accepts_every_vim_abbreviation(string cmd, bool vertical, string? file)
+    {
+        var split = Ex(Engine("x"), cmd).OfType<SplitRequestedEvent>().Single();
+        Assert.Equal(vertical, split.Vertical);
+        Assert.Equal(file, split.FilePath);
+    }
 }
