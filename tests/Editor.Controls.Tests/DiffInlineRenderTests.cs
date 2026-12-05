@@ -138,6 +138,44 @@ public sealed class DiffInlineRenderTests
     }
 
     /// <summary>
+    /// 書き換えた行（<see cref="DiffDecorationKind.Modified"/>）は追加とも削除とも違う色で塗り、行内差分も書き換えの濃い色で描く。
+    /// </summary>
+    [Fact]
+    public void Modified_lines_get_their_own_color_and_inline_ranges()
+    {
+        WpfTestHost.Run(() =>
+        {
+            const string text = "          ";
+            var canvas = Canvas("x", text, "y");
+            var window = WpfTestHost.Load(canvas, Width, Height);
+            try
+            {
+                var inline = new Dictionary<int, IReadOnlyList<DiffInlineRange>> { [1] = [new DiffInlineRange(2, 3)] };
+                canvas.SetDiffDecorations(Decorations(new Dictionary<int, DiffDecorationKind> { [1] = DiffDecorationKind.Added }));
+                var added = Render(canvas);
+                canvas.SetDiffDecorations(Decorations(new Dictionary<int, DiffDecorationKind> { [1] = DiffDecorationKind.Removed }));
+                var removed = Render(canvas);
+                var modifiedLines = new Dictionary<int, DiffDecorationKind> { [1] = DiffDecorationKind.Modified };
+                canvas.SetDiffDecorations(Decorations(modifiedLines));
+                var modified = Render(canvas);
+
+                Assert.True(ChangedColumns(added, modified, canvas, row: 1).Count > Width / 2);
+                Assert.True(ChangedColumns(removed, modified, canvas, row: 1).Count > Width / 2);
+
+                canvas.SetDiffDecorations(Decorations(modifiedLines, inline));
+                var changed = ChangedColumns(modified, Render(canvas), canvas, row: 1);
+                Assert.NotEmpty(changed);
+                var expectedWidth = VisualX(canvas, 1, text, 5) - VisualX(canvas, 1, text, 2);
+                Assert.InRange(changed[^1] - changed[0] + 1, expectedWidth - 2, expectedWidth + 2);
+            }
+            finally
+            {
+                window.Close();
+            }
+        });
+    }
+
+    /// <summary>
     /// キャレットのある変更行でも差分の色が消えない。現在行の強調はどのテーマでも不透明なので、差分の色を
     /// その下に敷くと消える——差分の次/前へ飛ぶとキャレットはまさにその変更行に乗るので、いちばん見たい行で
     /// 行の背景も行内差分も見えなくなっていた。

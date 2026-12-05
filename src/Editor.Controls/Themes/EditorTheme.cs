@@ -65,17 +65,21 @@ public class EditorTheme
     // 左右並びの差分表示（SetDiffDecorations）。半透明にして、明色・暗色どちらの背景にも載るようにする。
     public Brush DiffAddedLineBg   { get; init; } = new SolidColorBrush(Color.FromArgb(0x2E, 0x4C, 0xAF, 0x50));
     public Brush DiffRemovedLineBg { get; init; } = new SolidColorBrush(Color.FromArgb(0x2E, 0xE5, 0x73, 0x73));
-    // 反対側にしか無い行のぶん挿し込む空き行。本文の無い場所だと分かる程度に沈める。
-    public Brush DiffSpacerBg      { get; init; } = new SolidColorBrush(Color.FromArgb(0x28, 0x80, 0x80, 0x80));
+    // 書き換えた行（DiffDecorationKind.Modified）。追加／削除と見分けられる橙（ホストの中央の帯の「書き換え」と同じ色相）。
+    public Brush DiffModifiedLineBg { get; init; } = new SolidColorBrush(Color.FromArgb(0x44, 0xFF, 0xB7, 0x4D));
+    // 反対側にしか無い行のぶん挿し込む空き行。無地の灰色で「ここには行が無い」と沈める（斜線は重いのでやめた）。
+    public Brush DiffSpacerBg      { get; init; } = new SolidColorBrush(Color.FromArgb(0x30, 0x80, 0x80, 0x80));
     // 移動したブロック（DiffDecorations.MovedLines）。赤／緑と見分けられる別の色相（移動元＝紫・移動先＝青）。
     public Brush DiffMovedSourceLineBg { get; init; } = new SolidColorBrush(Color.FromArgb(0x30, 0x95, 0x75, 0xCD));
     public Brush DiffMovedTargetLineBg { get; init; } = new SolidColorBrush(Color.FromArgb(0x30, 0x4F, 0xA3, 0xF7));
     // 行内差分（DiffDecorations.InlineChanges）。行の背景の上に重ねるので、同じ色相をずっと濃くする。
-    public Brush DiffAddedChangeBg   { get; init; } = new SolidColorBrush(Color.FromArgb(0x60, 0x4C, 0xAF, 0x50));
-    public Brush DiffRemovedChangeBg { get; init; } = new SolidColorBrush(Color.FromArgb(0x60, 0xE5, 0x73, 0x73));
+    public Brush DiffAddedChangeBg   { get; init; } = new SolidColorBrush(Color.FromArgb(0x78, 0x4C, 0xAF, 0x50));
+    public Brush DiffRemovedChangeBg { get; init; } = new SolidColorBrush(Color.FromArgb(0x78, 0xE5, 0x73, 0x73));
+    public Brush DiffModifiedChangeBg { get; init; } = new SolidColorBrush(Color.FromArgb(0x80, 0xFF, 0x9F, 0x30));
     // スクロールバーへ写す変更位置の印（DiffOverviewMarks）。細い帯でも見えるよう不透明寄り。
     public Brush DiffAddedMark   { get; init; } = new SolidColorBrush(Color.FromArgb(0xC0, 0x4C, 0xAF, 0x50));
     public Brush DiffRemovedMark { get; init; } = new SolidColorBrush(Color.FromArgb(0xC0, 0xE5, 0x73, 0x73));
+    public Brush DiffModifiedMark { get; init; } = new SolidColorBrush(Color.FromArgb(0xC0, 0xFF, 0xB7, 0x4D));
 
     // Scrollbar
     public Brush ScrollbarTrack { get; init; } = new SolidColorBrush(Color.FromArgb(0x40, 0x00, 0x00, 0x00));
@@ -411,8 +415,8 @@ public class EditorTheme
         ["DiagnosticHint"] = (nameof(DiagnosticHint), null),
         ["DiffAdd"] = (null, nameof(DiffAddedLineBg)),
         ["DiffDelete"] = (null, nameof(DiffRemovedLineBg)),
-        ["DiffChange"] = (null, nameof(DiffAddedChangeBg)),
-        ["DiffText"] = (null, nameof(DiffAddedChangeBg)),
+        ["DiffChange"] = (null, nameof(DiffModifiedLineBg)),
+        ["DiffText"] = (null, nameof(DiffModifiedChangeBg)),
     };
 
     /// <summary>

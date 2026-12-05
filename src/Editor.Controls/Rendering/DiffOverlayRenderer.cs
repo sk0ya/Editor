@@ -109,7 +109,12 @@ internal sealed class DiffOverlayRenderer
             var (markY, height) = DiffOverviewMarks.TrackRect(
                 mark, rowCount, trackHeight, OverlayRenderer.DiagnosticMarkMinHeight);
             if (height <= 0) continue;
-            var brush = mark.Kind == DiffDecorationKind.Added ? theme.DiffAddedMark : theme.DiffRemovedMark;
+            var brush = mark.Kind switch
+            {
+                DiffDecorationKind.Added => theme.DiffAddedMark,
+                DiffDecorationKind.Modified => theme.DiffModifiedMark,
+                _ => theme.DiffRemovedMark,
+            };
             dc.DrawRectangle(brush, null, new Rect(trackX, markY, OverlayRenderer.ScrollbarSize, height));
         }
     }

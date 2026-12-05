@@ -534,7 +534,12 @@ public partial class EditorCanvas : FrameworkElement
         double textRight = size.Width - (_showMinimap ? MinimapWidth : 0);
         DiffOverlayRenderer.DrawInlineChanges(
             dc, ranges,
-            kind == DiffDecorationKind.Added ? Theme.DiffAddedChangeBg : Theme.DiffRemovedChangeBg,
+            kind switch
+            {
+                DiffDecorationKind.Added => Theme.DiffAddedChangeBg,
+                DiffDecorationKind.Modified => Theme.DiffModifiedChangeBg,
+                _ => Theme.DiffRemovedChangeBg,
+            },
             segment.StartColumn, segmentEnd,
             column => textLeft + GetVisualX(lineText, column) - _scrollOffsetX,
             y, _lineHeight, textLeft, textRight);
@@ -1158,38 +1163,6 @@ public partial class EditorCanvas : FrameworkElement
 
         ClampScrollOffsets(raiseScrollChanged: true);
         ScrollMetricsChanged?.Invoke();
-    }
-
-    private Brush? _spacerHatch;
-    private Brush? _spacerHatchSource;
-
-    /// <summary>差分の空き行に重ねる斜線（行番号の色を薄くした 45° の線を 8px おきに敷き詰める）。テーマが変わるまで使い回す。</summary>
-    private Brush SpacerHatchBrush()
-    {
-        var source = Theme.LineNumberFg;
-        if (_spacerHatch is not null && ReferenceEquals(_spacerHatchSource, source))
-            return _spacerHatch;
-        var color = source is SolidColorBrush solid ? solid.Color : Colors.Gray;
-        var pen = new Pen(new SolidColorBrush(Color.FromArgb(0x55, color.R, color.G, color.B)), 1);
-        pen.Freeze();
-        var lines = new GeometryGroup();
-        lines.Children.Add(new LineGeometry(new Point(0, 8), new Point(8, 0)));
-        lines.Children.Add(new LineGeometry(new Point(-1, 1), new Point(1, -1)));
-        lines.Children.Add(new LineGeometry(new Point(7, 9), new Point(9, 7)));
-        var drawing = new GeometryDrawing(null, pen, lines);
-        var brush = new DrawingBrush(drawing)
-        {
-            TileMode = TileMode.Tile,
-            Viewport = new Rect(0, 0, 8, 8),
-            ViewportUnits = BrushMappingMode.Absolute,
-            Viewbox = new Rect(0, 0, 8, 8),
-            ViewboxUnits = BrushMappingMode.Absolute,
-            Stretch = Stretch.None,
-        };
-        brush.Freeze();
-        _spacerHatchSource = source;
-        _spacerHatch = brush;
-        return brush;
     }
 
     private int GetWrapSegmentLength(string lineText, int startCol, double maxWidth)
@@ -2043,10 +2016,9 @@ public partial class EditorCanvas : FrameworkElement
                 if (size.Width > textLeft)
                 {
                     var band = new Rect(textLeft, y, size.Width - textLeft, _lineHeight);
+                    // 無地の灰色だけ（WinMerge と同じ）。以前は斜線を重ねていたが、片側だけの追加が多いファイルでは
+                    // 画面の半分が縞模様になって本文より目立った。空行との見分けは帯の灰色で足りる。
                     dc.DrawRectangle(Theme.DiffSpacerBg, null, band);
-                    // 斜線を重ねる。平らな帯だけだと、テーマによっては本文の空行と見分けられない
-                    // （「ここには行が無い＝反対側で足された／消えた」が伝わらない）。
-                    dc.DrawRectangle(SpacerHatchBrush(), null, band);
                 }
                 continue;
             }
@@ -2102,7 +2074,12 @@ public partial class EditorCanvas : FrameworkElement
                 var moved = _diffDecorations.MovedLines.TryGetValue(l, out var isSource);
                 var lineBrush = moved
                     ? (isSource ? Theme.DiffMovedSourceLineBg : Theme.DiffMovedTargetLineBg)
-                    : diffKind == DiffDecorationKind.Added ? Theme.DiffAddedLineBg : Theme.DiffRemovedLineBg;
+                    : diffKind switch
+                    {
+                        DiffDecorationKind.Added => Theme.DiffAddedLineBg,
+                        DiffDecorationKind.Modified => Theme.DiffModifiedLineBg,
+                        _ => Theme.DiffRemovedLineBg,
+                    };
                 dc.DrawRectangle(lineBrush, null, new Rect(textLeft, y, size.Width - textLeft, _lineHeight));
                 // 行内差分（変わった文字だけ濃く）。本文の下に敷くので、ここで描く。
                 if (!isPreviewLine && !moved)

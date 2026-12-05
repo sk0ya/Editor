@@ -7,6 +7,12 @@ public enum DiffDecorationKind
     Added,
     /// <summary>反対側から消えた行（旧側にしか無い行）。</summary>
     Removed,
+    /// <summary>
+    /// 書き換えた行：反対側の同じ高さに、似た行（同じ行を直したもの）がある。追加・削除とは別の色で塗り、
+    /// 「足した／消した」と「直した」を見分けさせる。行内差分（<see cref="DiffDecorations.InlineChanges"/>）は
+    /// 書き換えの濃い色で重ねる。
+    /// </summary>
+    Modified,
 }
 
 /// <summary>1行の中の文字範囲（UTF-16 の桁と長さ）。行内差分で「実際に変わった文字」を示す。
