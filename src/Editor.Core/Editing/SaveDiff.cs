@@ -17,14 +17,20 @@ public enum SaveLineState
 /// Computes a git-style, per-line diff between a saved baseline and the current buffer
 /// contents for the "changed since last save" gutter. Pure .NET (no WPF, no git).
 ///
-/// The algorithm trims the common prefix/suffix (so unchanged regions cost O(n)), then
-/// runs an LCS diff only over the changed middle. Very large changed regions fall back
-/// to a coarse line-by-line marking to bound the O(n*m) cost.
+/// Runs on every keystroke (the gutter is refreshed with the text), so the cost has to follow the
+/// size of the <b>edit</b>, not the distance between edits. The algorithm trims the common
+/// prefix/suffix (O(n), and unchanged lines are usually the same string instance as the baseline),
+/// then aligns the changed middle with Myers' O((N+M)·D) diff, where D is the number of inserted
+/// plus deleted lines. Two one-line edits 3000 lines apart cost D = 4, where the LCS table this
+/// replaced filled (and allocated) a 3000×3000 grid per keystroke — or, past its cap, marked
+/// every line in between as modified. Only an edit distance beyond <see cref="MaxEditDistance"/>
+/// falls back to the coarse line-by-line marking.
 /// </summary>
 public static class SaveDiff
 {
-    // Upper bound on the changed-middle size for which we run the full LCS diff.
-    private const int LcsCap = 2000;
+    /// <summary>Largest edit distance (inserted + deleted lines in the changed middle) aligned exactly.
+    /// The trace kept for the backtrack is O(D²) ints (~4 MB at this cap).</summary>
+    internal const int MaxEditDistance = 1000;
 
     public static Dictionary<int, SaveLineState> Compute(
         IReadOnlyList<string> baseline, IReadOnlyList<string> current)
@@ -58,74 +64,98 @@ public static class SaveDiff
             return result;
         }
 
-        if (aLen > LcsCap || bLen > LcsCap)
+        if (EditScript(baseline, current, p, aLen, bLen) is { } script)
         {
-            // Coarse fallback for huge changed regions: overlap = Modified, extra
-            // current lines = Added, and a deletion marker if the baseline was longer.
-            int common = Math.Min(aLen, bLen);
-            for (int i = 0; i < common; i++) result[p + i] = SaveLineState.Modified;
-            for (int i = common; i < bLen; i++) result[p + i] = SaveLineState.Added;
-            if (aLen > bLen) MarkDeleted(result, p + bLen, m);
+            ApplyScript(script, p, m, result);
             return result;
         }
 
-        ApplyLcsDiff(baseline, current, p, aLen, bLen, m, result);
+        // Coarse fallback for a huge edit distance: overlap = Modified, extra current lines =
+        // Added, and a deletion marker if the baseline was longer.
+        int common = Math.Min(aLen, bLen);
+        for (int i = 0; i < common; i++) result[p + i] = SaveLineState.Modified;
+        for (int i = common; i < bLen; i++) result[p + i] = SaveLineState.Added;
+        if (aLen > bLen) MarkDeleted(result, p + bLen, m);
         return result;
     }
 
-    private static void ApplyLcsDiff(
-        IReadOnlyList<string> baseline, IReadOnlyList<string> current,
-        int p, int aLen, int bLen, int m, Dictionary<int, SaveLineState> result)
+    /// <summary>
+    /// Myers' shortest edit script between a = baseline[p .. p+aLen) and b = current[p .. p+bLen),
+    /// as '=' (same line), '-' (baseline only) and '+' (current only), in order. Null when the edit
+    /// distance exceeds <see cref="MaxEditDistance"/>.
+    /// </summary>
+    internal static List<char>? EditScript(
+        IReadOnlyList<string> baseline, IReadOnlyList<string> current, int p, int aLen, int bLen)
     {
-        // LCS DP table over the changed middle slices.
-        // a = baseline[p .. p+aLen), b = current[p .. p+bLen)
-        var dp = new int[aLen + 1, bLen + 1];
-        for (int i = aLen - 1; i >= 0; i--)
-            for (int j = bLen - 1; j >= 0; j--)
-                dp[i, j] = baseline[p + i] == current[p + j]
-                    ? dp[i + 1, j + 1] + 1
-                    : Math.Max(dp[i + 1, j], dp[i, j + 1]);
+        int maxD = Math.Min(aLen + bLen, MaxEditDistance);
+        int offset = maxD + 1;
+        var v = new int[2 * maxD + 3];   // v[offset + k] = furthest x reached on diagonal k
+        var trace = new List<int[]>();   // trace[d] = v over k in [-d, d] before step d
+        int finalD = -1;
+        for (int d = 0; d <= maxD && finalD < 0; d++)
+        {
+            var before = new int[2 * d + 1];
+            Array.Copy(v, offset - d, before, 0, before.Length);
+            trace.Add(before);
+            for (int k = -d; k <= d; k += 2)
+            {
+                int x = k == -d || (k != d && v[offset + k - 1] < v[offset + k + 1])
+                    ? v[offset + k + 1]       // down: insert a line of b
+                    : v[offset + k - 1] + 1;  // right: delete a line of a
+                int y = x - k;
+                while (x < aLen && y < bLen && baseline[p + x] == current[p + y]) { x++; y++; }
+                v[offset + k] = x;
+                if (x >= aLen && y >= bLen) { finalD = d; break; }
+            }
+        }
+        if (finalD < 0) return null;
 
-        // Walk the alignment from the start, running the same state machine the git
-        // gutter uses: '-' accumulates deletes, '+' becomes Modified when it absorbs a
-        // pending delete (else Added), and an equal line flushes pending deletes as a
-        // Deleted marker at the current line.
-        int ai = 0, bj = 0;
+        // Walk back from (aLen, bLen) to (0, 0), collecting the script in reverse.
+        var script = new List<char>(aLen + bLen);
+        int cx = aLen, cy = bLen;
+        for (int d = finalD; d > 0; d--)
+        {
+            var prev = trace[d];
+            int k = cx - cy;
+            bool down = k == -d || (k != d && prev[k - 1 + d] < prev[k + 1 + d]);
+            int prevK = down ? k + 1 : k - 1;
+            int prevX = prev[prevK + d];
+            int prevY = prevX - prevK;
+            while (cx > prevX && cy > prevY) { script.Add('='); cx--; cy--; }
+            script.Add(down ? '+' : '-');
+            cx = prevX;
+            cy = prevY;
+        }
+        while (cx > 0 && cy > 0) { script.Add('='); cx--; cy--; }
+        script.Reverse();
+        return script;
+    }
+
+    /// <summary>
+    /// Runs the git gutter's state machine over the script: within each run of changes the
+    /// deletions come first, '+' becomes Modified when it absorbs a pending delete (else Added),
+    /// and an equal line flushes the remaining deletes as a Deleted marker at the current line.
+    /// </summary>
+    private static void ApplyScript(List<char> script, int p, int m, Dictionary<int, SaveLineState> result)
+    {
         int curLine = p;
-        int pendingDeletes = 0;
-        while (ai < aLen && bj < bLen)
+        int i = 0;
+        while (i < script.Count)
         {
-            if (baseline[p + ai] == current[p + bj])
+            if (script[i] == '=') { i++; curLine++; continue; }
+            int deletes = 0, inserts = 0;
+            for (; i < script.Count && script[i] != '='; i++)
             {
-                Flush(result, curLine, ref pendingDeletes);
-                ai++; bj++; curLine++;
+                if (script[i] == '-') deletes++;
+                else inserts++;
             }
-            else if (dp[ai + 1, bj] >= dp[ai, bj + 1])
+            for (int j = 0; j < inserts; j++)
             {
-                pendingDeletes++; // baseline-only line (deletion)
-                ai++;
+                result[curLine] = deletes > 0 ? SaveLineState.Modified : SaveLineState.Added;
+                if (deletes > 0) deletes--;
+                curLine++;
             }
-            else
-            {
-                result[curLine] = pendingDeletes > 0 ? SaveLineState.Modified : SaveLineState.Added;
-                if (pendingDeletes > 0) pendingDeletes--;
-                bj++; curLine++;
-            }
-        }
-        while (ai < aLen) { pendingDeletes++; ai++; }
-        while (bj < bLen)
-        {
-            result[curLine] = pendingDeletes > 0 ? SaveLineState.Modified : SaveLineState.Added;
-            if (pendingDeletes > 0) pendingDeletes--;
-            bj++; curLine++;
-        }
-        Flush(result, curLine, ref pendingDeletes);
-
-        void Flush(Dictionary<int, SaveLineState> r, int line, ref int pending)
-        {
-            if (pending <= 0) return;
-            MarkDeleted(r, line, m);
-            pending = 0;
+            if (deletes > 0) MarkDeleted(result, curLine, m);
         }
     }
 
