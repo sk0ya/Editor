@@ -6598,9 +6598,11 @@ public partial class VimEditorControl : UserControl, Editor.Controls.Ime.IEditor
         }
         try
         {
-            var updated = ApplyTextEdits(_engine.CurrentBuffer.Text.GetText(), edits);
-            ProcessVimEvents(_engine.ApplyExternalText(updated));
-            _lspView.OnTextChanged(updated);
+            // 全文を組み直さず、変わる範囲の行だけを書き換える。複製ビューはキー入力のたびにここへ来る。
+            var events = _engine.ApplyExternalEdits(edits);
+            ProcessVimEvents(events);
+            if (events.Any(e => e.Type == VimEventType.TextChanged))
+                _lspView.OnTextChanged(_engine.CurrentBuffer.Text.GetText());
             return true;
         }
         catch (Exception ex)
@@ -6662,13 +6664,15 @@ public partial class VimEditorControl : UserControl, Editor.Controls.Ime.IEditor
 
         foreach (var edit in sorted)
         {
-            int sl = Math.Min(edit.Range.Start.Line, lines.Count - 1);
-            int sc = Math.Min(edit.Range.Start.Character, lines[sl].Length);
-            int el = Math.Min(edit.Range.End.Line, lines.Count - 1);
-            int ec = Math.Min(edit.Range.End.Character, lines[el].Length);
+            // 文書の行数を越える位置は文書の終わり（LSP の決まり）。最終行の同じ桁へ寄せると、
+            // 終わりが始まりより前になって本文が重複する。
+            var (sl, sc) = ClampToDocument(lines, edit.Range.Start);
+            var (el, ec) = ClampToDocument(lines, edit.Range.End);
+            if (el < sl || (el == sl && ec < sc)) (el, ec) = (sl, sc);
             var newText = edit.NewText.Replace("\r\n", "\n").Replace("\r", "\n");
 
-            if (sl == el)
+            // 1 行の範囲でも改行を含むなら行に分ける。1 要素のまま残すと、同じ位置に後から当てる編集の行がずれる。
+            if (sl == el && newText.IndexOf('\n') < 0)
             {
                 lines[sl] = lines[sl][..sc] + newText + lines[sl][ec..];
             }
@@ -6681,6 +6685,13 @@ public partial class VimEditorControl : UserControl, Editor.Controls.Ime.IEditor
             }
         }
         return string.Join('\n', lines);
+    }
+
+    private static (int Line, int Column) ClampToDocument(List<string> lines, Editor.Core.Lsp.LspPosition position)
+    {
+        if (position.Line >= lines.Count) return (lines.Count - 1, lines[^1].Length);
+        var line = Math.Max(0, position.Line);
+        return (line, Math.Clamp(position.Character, 0, lines[line].Length));
     }
 
     /// <summary>

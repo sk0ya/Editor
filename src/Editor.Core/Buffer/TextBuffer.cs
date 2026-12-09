@@ -186,6 +186,53 @@ public class TextBuffer : INormalBufferView
         ReplaceLinesWithDiff(replacement);
     }
 
+    /// <summary>
+    /// 範囲（変更前の座標）を <paramref name="text"/> に置き換える。LSP の TextEdit と同じ形で、
+    /// 範囲の外の行には触らない——<see cref="ReplaceAll"/> のように文書全体を分割し直して比べないので、
+    /// 大きな文書でも手間は変わる行の数だけで済む。行末を越える桁は行末へ、最終行を越える行は文書の
+    /// 終わりへ寄せ（LSP の決まり）、終わりが始まりより前なら始まりの位置への挿入として扱う。何も変わらないときは版も上げない。
+    /// </summary>
+    public void ReplaceRange(int startLine, int startColumn, int endLine, int endColumn, string text)
+    {
+        (startLine, startColumn) = ClampPosition(startLine, startColumn);
+        (endLine, endColumn) = ClampPosition(endLine, endColumn);
+        if (endLine < startLine || (endLine == startLine && endColumn < startColumn))
+            (endLine, endColumn) = (startLine, startColumn);
+        text = text.Replace("\r\n", "\n").Replace("\r", "\n");
+
+        if (startLine == endLine && text.IndexOf('\n') < 0)
+        {
+            var line = _lines[startLine];
+            if (endColumn - startColumn == text.Length
+                && string.CompareOrdinal(line, startColumn, text, 0, text.Length) == 0)
+                return;
+            _lines[startLine] = string.Concat(line.AsSpan(0, startColumn), text, line.AsSpan(endColumn));
+        }
+        else
+        {
+            var parts = text.Split('\n');
+            parts[0] = string.Concat(_lines[startLine].AsSpan(0, startColumn), parts[0]);
+            parts[^1] = string.Concat(parts[^1], _lines[endLine].AsSpan(endColumn));
+            var oldCount = endLine - startLine + 1;
+            var same = Math.Min(oldCount, parts.Length);
+            for (int i = 0; i < same; i++)
+                _lines[startLine + i] = parts[i];
+            if (parts.Length > oldCount)
+                _lines.InsertRange(startLine + oldCount, parts[oldCount..]);
+            else if (parts.Length < oldCount)
+                _lines.RemoveRange(startLine + parts.Length, oldCount - parts.Length);
+        }
+        MarkModified();
+        if (Changed is not null) Raise(startLine, startColumn, endLine, endColumn, text);
+    }
+
+    private (int Line, int Column) ClampPosition(int line, int column)
+    {
+        if (line >= _lines.Count) return (_lines.Count - 1, _lines[^1].Length);
+        line = Math.Max(0, line);
+        return (line, Math.Clamp(column, 0, _lines[line].Length));
+    }
+
     // Insert a character at position
     public void InsertChar(int line, int col, char ch)
     {

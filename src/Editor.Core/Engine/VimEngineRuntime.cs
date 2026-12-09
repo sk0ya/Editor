@@ -1281,6 +1281,35 @@ internal sealed partial class VimEngineRuntime
     }
 
     /// <summary>
+    /// LSP の TextEdit の並び（どれも変更前の座標）を、取り消し 1 回で戻る 1 編集として当てる。
+    /// <see cref="ApplyExternalText"/> と違って全文を作り直さず、変わる範囲の行だけを書き換えるので、
+    /// 複製ビューのようにキー入力ごとに届く小さな編集でも文書の大きさに比例しない。
+    /// 後ろの編集から当てるので前の編集の座標がずれない（同じ位置どうしは並んだ順に当てる。<c>ApplyTextEdits</c> と同じ）。
+    /// </summary>
+    public IReadOnlyList<VimEvent> ApplyExternalEdits(IReadOnlyList<Lsp.LspTextEdit> edits)
+    {
+        var events = new List<VimEvent>();
+        if (edits.Count == 0) return events;
+        var ordered = edits
+            .Select((edit, index) => (edit, index))
+            .OrderByDescending(e => e.edit.Range.Start.Line)
+            .ThenByDescending(e => e.edit.Range.Start.Character)
+            .ThenBy(e => e.index)
+            .Select(e => e.edit)
+            .ToList();
+        ExecuteEdit(events, transaction =>
+        {
+            foreach (var edit in ordered)
+                transaction.Buffer.ReplaceRange(
+                    edit.Range.Start.Line, edit.Range.Start.Character,
+                    edit.Range.End.Line, edit.Range.End.Character, edit.NewText);
+            transaction.Cursor = _cursor;
+        });
+        SetPreferredColumn(_cursor.Column);
+        return events;
+    }
+
+    /// <summary>
     /// Re-reads the current buffer's file after it changed outside the editor, applied as one
     /// undoable edit (<see cref="ApplyExternalText"/>) so the undo history survives, then marks the
     /// buffer saved. <paramref name="prepared"/> lets the host do the read and decode off its UI

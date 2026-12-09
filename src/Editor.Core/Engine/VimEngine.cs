@@ -118,6 +118,10 @@ public class VimEngine
     /// (<see cref="VimEngineRuntime.ReloadFromDisk"/>). Null when there is no file to read.</summary>
     public IReadOnlyList<VimEvent>? ReloadFromDisk(PreparedFileLoad? prepared) =>
         _runtime.ReloadFromDisk(prepared);
+    /// <summary>LSP の TextEdit を範囲だけ書き換える 1 編集として当てる（<see cref="VimEngineRuntime.ApplyExternalEdits"/>）。</summary>
+    public IReadOnlyList<VimEvent> ApplyExternalEdits(IReadOnlyList<Lsp.LspTextEdit> edits) =>
+        _runtime.ApplyExternalEdits(edits);
+
     /// <summary>Host transaction rollback用。Undo履歴へ新しいcheckpointを追加しない。</summary>
     public IReadOnlyList<VimEvent> RestoreExternalText(string text) =>
         _runtime.RestoreExternalText(text);
