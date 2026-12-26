@@ -2323,11 +2323,13 @@ public partial class EditorCanvas : FrameworkElement
             DrawStickyLines(over, metrics, firstLine, textLeft, gutterWidth, baseOffsetX, size,
                 (bpColWidth, bulbColWidth, testColWidth, lineNumWidth, foldColWidth));
 
-            // Gutter border
+            // ガターと本文の境目。色はテーマのインデントガイドの色（以前は #444444 の直書きで、明色・暗色のどちらでも
+            // 浮いていた）。整数の座標に 1px で引くと 2 画素にまたがってにじむので、画素の中心（.5）に引く。
             if (_showLineNumbers)
             {
-                var pen = new Pen(new SolidColorBrush(Color.FromRgb(0x44, 0x44, 0x44)), 1);
-                over.DrawLine(pen, new Point(gutterWidth - 1, 0), new Point(gutterWidth - 1, size.Height));
+                var pen = new Pen(Theme.IndentGuideBrush, 1);
+                double x = gutterWidth - 0.5;
+                over.DrawLine(pen, new Point(x, 0), new Point(x, size.Height));
             }
 
             // ポップアップは見出し行より上に描く（上端の近くで補完を開いても隠れない）。

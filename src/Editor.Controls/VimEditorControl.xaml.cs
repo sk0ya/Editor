@@ -4992,10 +4992,11 @@ public partial class VimEditorControl : UserControl, Editor.Controls.Ime.IEditor
         }
 
 
-        // ─── Multi-cursor: Alt+N — add cursor at next occurrence of word under cursor ───
-        // IdeaVim（multiple-cursors）と同じキー。以前は Ctrl+D だったが、Vim の半画面下スクロールを潰していた
-        // （Ctrl+U の半画面上は効くので上下がそろわない）。
-        if (alt && !ctrl && !shift && key == Key.N && mode == VimMode.Normal)
+        // ─── Multi-cursor: Alt+J — add cursor at next occurrence of word under cursor ───
+        // Rider／IntelliJ の「次の一致を選択に足す」と同じキー。以前は Ctrl+D だったが、Vim の半画面下スクロールを
+        // 潰していた（Ctrl+U の半画面上は効くので上下がそろわない）。
+        // キーの付け替えの道具（Alt+hjkl を矢印にする類）を入れている PC では、Alt+J は Alt+↓ に変わってここへ来ない。
+        if (alt && !ctrl && !shift && key == Key.J && mode == VimMode.Normal)
         {
             _multiCursorManager.AddCursorAtNextOccurrence();
             _keyDownHandledByVim = true;

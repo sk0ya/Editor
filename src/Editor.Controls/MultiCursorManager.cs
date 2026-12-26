@@ -6,7 +6,7 @@ using Editor.Core.Models;
 namespace Editor.Controls;
 
 /// <summary>
-/// Owns the extra-cursor list and Ctrl+D / Ctrl+Alt+Up/Down multi-cursor behaviour for a single
+/// Owns the extra-cursor list and Alt+J / Ctrl+Alt+Up/Down multi-cursor behaviour for a single
 /// <see cref="VimEditorControl"/>. Composed the same way as <c>LspManager</c>/<c>GitDiffProvider</c>:
 /// the control owns an instance and delegates key handling to it, keeping ProcessKey's
 /// dispatch flow unchanged.
@@ -41,13 +41,13 @@ public sealed class MultiCursorManager(VimEngine engine, EditorCanvas canvas, Ac
     }
 
     /// <summary>
-    /// Adds a cursor at the next occurrence of the word under the primary cursor (Ctrl+D).
+    /// Adds a cursor at the next occurrence of the word under the primary cursor (Alt+J).
     /// </summary>
     public void AddCursorAtNextOccurrence()
     {
         var buf = engine.CurrentBuffer.Text;
 
-        // On first Ctrl+D: capture the word and start searching from primary cursor
+        // On first Alt+J: capture the word and start searching from primary cursor
         if (!_multiCursorMode || _multiCursorWord == null)
         {
             var wordInfo = GetWordUnderCursor();
