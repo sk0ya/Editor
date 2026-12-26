@@ -1400,6 +1400,13 @@ public partial class EditorCanvas : FrameworkElement
             return;
         }
 
+        // 見出し行（sticky lines）の上の押下は、その宣言へ飛ぶだけ（下に隠れた本文の行を押したことにしない）。
+        if (TryClickStickyLine(point))
+        {
+            e.Handled = true;
+            return;
+        }
+
         CaptureMouse();
 
         // Minimap click — scroll to the clicked position
@@ -1616,6 +1623,16 @@ public partial class EditorCanvas : FrameworkElement
             ClearDataTipHover();
             ClearTextHover();
             Cursor = System.Windows.Input.Cursors.Arrow;
+            return;
+        }
+
+        // 見出し行（sticky lines）の上：押すと宣言へ飛ぶので手のひら。下に隠れた本文のホバーは出さない。
+        if (point.Y >= 0 && point.Y < StickyLinesHeight)
+        {
+            if (_hoveredFoldLine >= 0) { _hoveredFoldLine = -1; InvalidateVisual(); }
+            ClearDataTipHover();
+            ClearTextHover();
+            Cursor = System.Windows.Input.Cursors.Hand;
             return;
         }
 
@@ -2182,6 +2199,9 @@ public partial class EditorCanvas : FrameworkElement
                 // Selection highlight
                 DrawSelection(dc, l, y, textLeft, lineText);
 
+                // ヤンクした範囲の一瞬の光り
+                DrawYankFlash(dc, l, y, textLeft, lineText);
+
                 // Search highlights
                 DrawSearchHighlights(dc, l, y, textLeft, lineText);
 
@@ -2267,10 +2287,6 @@ public partial class EditorCanvas : FrameworkElement
         {
             DrawBracketGuides(over, textLeft, gutterWidth, firstLine, lastLine, contentBottom, size);
 
-            DrawImeCandidatePopup(over, textLeft, size);
-            LspOverlayRenderer.DrawSignatureHelp(over, Theme, metrics, _signatureHelp, textLeft, size, GetCursorPixelPosition());
-            LspOverlayRenderer.DrawCompletionPopup(over, Theme, metrics, _completionItems, _completionSelection, _completionScrollOffset, textLeft, size, GetCursorPixelPosition());
-            LspOverlayRenderer.DrawCodeActionPopup(over, Theme, metrics, _codeActionItems, _codeActionsSelection, _codeActionsScrollOffset, textLeft, size, GetCursorPixelPosition());
 
             // Color column guide line
             OverlayRenderer.DrawColorColumn(over, Theme, _colorColumn, _charWidth, gutterWidth, _scrollOffsetX, size);
@@ -2303,12 +2319,22 @@ public partial class EditorCanvas : FrameworkElement
                 OverlayRenderer.DrawIndentGuides(over, Theme, gutterWidth, indentWidth, maxIndentLevel, _scrollOffsetX, size);
             }
 
+            // スクロールしても上に残す見出し行。本文・ガイド線の上、ポップアップの下。
+            DrawStickyLines(over, metrics, firstLine, textLeft, gutterWidth, baseOffsetX, size,
+                (bpColWidth, bulbColWidth, testColWidth, lineNumWidth, foldColWidth));
+
             // Gutter border
             if (_showLineNumbers)
             {
                 var pen = new Pen(new SolidColorBrush(Color.FromRgb(0x44, 0x44, 0x44)), 1);
                 over.DrawLine(pen, new Point(gutterWidth - 1, 0), new Point(gutterWidth - 1, size.Height));
             }
+
+            // ポップアップは見出し行より上に描く（上端の近くで補完を開いても隠れない）。
+            DrawImeCandidatePopup(over, textLeft, size);
+            LspOverlayRenderer.DrawSignatureHelp(over, Theme, metrics, _signatureHelp, textLeft, size, GetCursorPixelPosition());
+            LspOverlayRenderer.DrawCompletionPopup(over, Theme, metrics, _completionItems, _completionSelection, _completionScrollOffset, textLeft, size, GetCursorPixelPosition());
+            LspOverlayRenderer.DrawCodeActionPopup(over, Theme, metrics, _codeActionItems, _codeActionsSelection, _codeActionsScrollOffset, textLeft, size, GetCursorPixelPosition());
 
             // Minimap
             if (_showMinimap)

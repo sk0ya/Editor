@@ -192,6 +192,7 @@ public sealed class VisualEditOps(
             clipboardOps.YankLines(start.Line, end.Line, register, events);
         else
             clipboardOps.YankRange(register, start, end, false);
+        events.Add(new YankedEvent(start, end, getMode() == VimMode.VisualLine));
 
         moveCursor(start, events);
         exitVisualMode(events);

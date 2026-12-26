@@ -77,6 +77,8 @@ public enum VimEventType
     HighlightChanged,
     FileTypeRequested,
     CommandWindowRequested,
+    /// <summary>ヤンクした（ホストが範囲を一瞬光らせる・<see cref="YankedEvent"/>）。</summary>
+    Yanked,
 }
 
 /// <summary>Window commands the host owns (:only, :resize, Ctrl-W = + - &lt; &gt; _ |, :wincmd x/r/T/p/t/b).</summary>
@@ -387,6 +389,8 @@ public record SaveRequestedEvent(string? FilePath) : VimEvent(VimEventType.SaveR
 public record QuitRequestedEvent(bool Force, bool AfterWrite = false) : VimEvent(VimEventType.QuitRequested);
 public record OpenFileRequestedEvent(string FilePath) : VimEvent(VimEventType.OpenFileRequested);
 public record StatusMessageEvent(string Message) : VimEvent(VimEventType.StatusMessage);
+/// <summary>ヤンクした範囲（両端を含む）。<c>Linewise</c> なら行全体。</summary>
+public record YankedEvent(CursorPosition Start, CursorPosition End, bool Linewise) : VimEvent(VimEventType.Yanked);
 /// <summary><c>Text</c> includes the prompt (":", "/", "?"); <c>Cursor</c> is the caret index in it (-1 = at the end).</summary>
 public record CommandLineChangedEvent(string Text, int Cursor = -1) : VimEvent(VimEventType.CommandLineChanged);
 /// <summary>

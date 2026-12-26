@@ -85,6 +85,16 @@ public class VimOptions
     // LSP Breadcrumb (symbol path shown in a clickable bar above the editor)
     public bool Breadcrumb { get; set; } = true;
 
+    /// <summary>スクロールしても、画面の一番上の行を含む宣言（クラス・メソッド……）の見出し行を上に残す
+    /// （Rider の Sticky Lines・VS Code の Sticky Scroll）。最大 <see cref="StickyLinesMax"/> 行。</summary>
+    public bool StickyLines { get; set; } = true;
+
+    /// <summary>見出し行の最大の行数。</summary>
+    public const int StickyLinesMax = 3;
+
+    /// <summary>ヤンクした範囲を一瞬光らせる（Neovim の highlight_on_yank・IdeaVim の highlightedyank）。</summary>
+    public bool YankHighlight { get; set; } = true;
+
     /// <summary>入力の先読み（キャレットの先に薄く出る提案）。Tab で受け入れ、Ctrl+→ で 1 語ずつ。</summary>
     public bool InlineSuggest { get; set; } = true;
 
@@ -189,6 +199,8 @@ public class VimOptions
             "semantictokens" or "st"           => Set(() => SemanticTokens = value),
             "breadcrumb" or "bc"               => Set(() => Breadcrumb = value),
             "inlinesuggest" or "isg"           => Set(() => InlineSuggest = value),
+            "stickylines"                      => Set(() => StickyLines = value),
+            "yankhighlight" or "yh"            => Set(() => YankHighlight = value),
             "compatible" or "cp"               => null,
             "modeline" or "ml"                 => Set(() => Modeline = value),
             "timeout" or "to"                  => Set(() => Timeout = value),

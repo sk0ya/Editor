@@ -117,7 +117,7 @@
 **目的:** 6,282行から、既にセクションコメントで区切られ相互依存の薄いブロックを、`LspManager`/`GitDiffProvider`と同じ「合成されたマネージャクラス」パターンで抽出。
 
 **結果:** 当初計画した4クラスのうち、自己完結していた3クラスのみ抽出して完了とした(理由は下記「スコープ縮小の経緯」を参照)。`src/Editor.Controls/` 配下に:
-- `MultiCursorManager`(Ctrl+D/Ctrl+Alt+Down/Up) — `_extraCursors`/`_multiCursorMode`等の状態を丸ごと保持。`VimEngine`・`EditorCanvas`と、ステータス更新・再描画のコールバック2つだけをctorで受け取る
+- `MultiCursorManager`(Alt+N/Ctrl+Alt+Down/Up) — `_extraCursors`/`_multiCursorMode`等の状態を丸ごと保持。`VimEngine`・`EditorCanvas`と、ステータス更新・再描画のコールバック2つだけをctorで受け取る
 - `SnippetTabStopManager`(スニペット展開・タブストップ間ナビゲーション) — `VimEngine`と、`ProcessKey`/`ClearSelectionRangeState`/`ProcessVimEvents`/`UpdateAll`という既存の挿入・カーソル移動経路をコールバックとして受け取り、状態(`_tabStops`/`_index`)を丸ごと保持
 - `PathCompletionManager`(ファイルシステムパス補完、LSP非依存) — `VimEngine`・`EditorCanvas`・`IEditorLspManager`(ポップアップの受け渡し用)・`ProcessKey`コールバックを受け取り、`_pathCompletionItems`等の状態を丸ごと保持
 

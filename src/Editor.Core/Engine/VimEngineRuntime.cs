@@ -1939,7 +1939,10 @@ internal sealed partial class VimEngineRuntime
                     _cursor = ChangeLines(_cursor.Line, endLine, events, cmd.Register ?? '"');
                     EnterInsertMode(false, events);
                     return;
-                case "y": _clipboardOps.YankLines(_cursor.Line, endLine, cmd.Register ?? '"', events); return;
+                case "y":
+                    _clipboardOps.YankLines(_cursor.Line, endLine, cmd.Register ?? '"', events);
+                    events.Add(new YankedEvent(new CursorPosition(_cursor.Line, 0), new CursorPosition(endLine, 0), Linewise: true));
+                    return;
                 case ">":
                     _repeatTracker.SetRepeatChange(cmd);
                     _textTransform.IndentRange(_cursor.Line, endLine, true, events);
@@ -2188,6 +2191,7 @@ internal sealed partial class VimEngineRuntime
             case "y":
                 if (linewise) _clipboardOps.YankLines(start.Line, end.Line, register, events);
                 else _clipboardOps.YankRange(register, start, end, false);
+                events.Add(new YankedEvent(start, end, linewise));
                 MoveCursor(start, events);
                 EmitStatus(events, linewise ? $"{end.Line - start.Line + 1} lines yanked" : "yanked");
                 break;

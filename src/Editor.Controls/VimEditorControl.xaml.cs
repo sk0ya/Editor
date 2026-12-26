@@ -1152,6 +1152,12 @@ public partial class VimEditorControl : UserControl, Editor.Controls.Ime.IEditor
         Canvas.DocumentLinkClicked += OnCanvasDocumentLinkClicked;
         // Ctrl+クリックで定義へ（Rider／VS と同じ・§36）。キャレットは MouseClicked で先に移っている。
         Canvas.SymbolCtrlClicked += (_, _) => _ = HandleGoToDefinitionAsync();
+        Canvas.StickyLineClicked += line =>
+        {
+            NavigateTo(line, FirstNonBlankColumn(line));
+            Canvas.Focus();
+        };
+        ApplyStickyLinesOption();
         Canvas.CodeLensClicked += OnCanvasCodeLensClicked;
 
         // Keep VimEngine informed of viewport state for H/M/L motions
@@ -1198,6 +1204,44 @@ public partial class VimEditorControl : UserControl, Editor.Controls.Ime.IEditor
         // bar so it populates without waiting for the next cursor move.
         if (_engine.Options.Breadcrumb)
             RefreshBreadcrumbBar();
+        if (_engine.Options.StickyLines && !ReferenceEquals(_stickySymbols, _lspView.GetDocumentSymbols()))
+            Canvas.InvalidateVisual();
+    }
+
+    // ─── スクロールしても上に残す見出し行（sticky lines） ───
+    private IReadOnlyList<DocumentSymbol>? _stickySymbols;
+    private int _stickyTopLine = -1;
+    private IReadOnlyList<int> _stickyHeaders = [];
+
+    private void ApplyStickyLinesOption()
+    {
+        Canvas.StickyHeaderProvider = _engine.Options.StickyLines ? GetStickyHeaderLines : null;
+        _stickySymbols = null;
+    }
+
+    /// <summary>描くたびに呼ばれるので、一番上の行とシンボルの版が同じなら前の答えを返す。
+    /// シンボルはパンくずと同じ（言語サーバーの documentSymbol、無ければ字面からの推定）。</summary>
+    private IReadOnlyList<int> GetStickyHeaderLines(int topLine)
+    {
+        IReadOnlyList<DocumentSymbol> symbols = _lspView.GetDocumentSymbols();
+        if (symbols.Count == 0)
+            symbols = GetFallbackSymbols();
+        if (ReferenceEquals(symbols, _stickySymbols) && topLine == _stickyTopLine)
+            return _stickyHeaders;
+        _stickySymbols = symbols;
+        _stickyTopLine = topLine;
+        _stickyHeaders = StickyScopeBuilder.GetHeaderLines(symbols, topLine, VimOptions.StickyLinesMax);
+        return _stickyHeaders;
+    }
+
+    private int FirstNonBlankColumn(int line)
+    {
+        var text = _engine.CurrentBuffer.Text;
+        if (line < 0 || line >= text.LineCount) return 0;
+        var s = text.GetLine(line);
+        int col = 0;
+        while (col < s.Length && char.IsWhiteSpace(s[col])) col++;
+        return col < s.Length ? col : 0;
     }
 
     private void OnLspStatusMessage(string msg)
@@ -1300,6 +1344,7 @@ public partial class VimEditorControl : UserControl, Editor.Controls.Ime.IEditor
                     _fallbackSymbolsVersion = version;
                     _fallbackSymbols = symbols;
                     RefreshBreadcrumbBar();
+                    if (_engine.Options.StickyLines) Canvas.InvalidateVisual();
                 });
             });
         };
@@ -1326,7 +1371,7 @@ public partial class VimEditorControl : UserControl, Editor.Controls.Ime.IEditor
             return;
         }
 
-        var mono = new System.Windows.Media.FontFamily("Consolas");
+        var mono = new System.Windows.Media.FontFamily(_editorFontFamily);
 
         // Symbol path only (no leading file-name label — the outermost symbol is usually
         // named like the file, which otherwise reads as "file › file").
@@ -1360,7 +1405,7 @@ public partial class VimEditorControl : UserControl, Editor.Controls.Ime.IEditor
     {
         Text = "›",
         FontFamily = mono,
-        FontSize = 12,
+        FontSize = BreadcrumbFontSize,
         Foreground = _theme.LineNumberFg,
         VerticalAlignment = VerticalAlignment.Center,
         Margin = new Thickness(2, 0, 2, 0)
@@ -1374,12 +1419,12 @@ public partial class VimEditorControl : UserControl, Editor.Controls.Ime.IEditor
             Text = seg.Name,
             Tag = seg,
             FontFamily = mono,
-            FontSize = 12,
+            FontSize = BreadcrumbFontSize,
             Foreground = _theme.Foreground,
             Padding = new Thickness(3, 0, 3, 0),
             Cursor = System.Windows.Input.Cursors.Hand,
             VerticalAlignment = VerticalAlignment.Center,
-            ToolTip = seg.Kind.ToString()
+            // ツールチップは付けない：以前は種類の内部名（Method・Class）を出していた。名前そのものが見出し。
         };
         tb.MouseLeftButtonUp += BreadcrumbSegment_Click;
         // Subtle hover affordance.
@@ -3388,7 +3433,15 @@ public partial class VimEditorControl : UserControl, Editor.Controls.Ime.IEditor
         Canvas.UpdateFont(_editorFontFamily, _editorFontSize);
         StatusBar.SetEditorFontSize(_editorFontSize);
         _sharedStatusBar?.SetEditorFontSize(_editorFontSize);
+        // パンくずもステータスバーと同じ比率で、エディタの書体・大きさに合わせる（作り直す）。
+        // 行の高さも文字に合わせて先に決める（見出しが届いた瞬間に本文が下へずれないように）。
+        BreadcrumbBar.MinHeight = Math.Max(24, Math.Ceiling(BreadcrumbFontSize * 1.5 + 6));
+        _lastBreadcrumbKey = "\0";
+        if (_engine.Options.Breadcrumb) RefreshBreadcrumbBar();
     }
+
+    /// <summary>パンくずの文字の大きさ。ステータスバーと同じく、エディタの文字 14px を 12px として比で伸ばす。</summary>
+    private double BreadcrumbFontSize => 12 * Math.Max(1, _editorFontSize) / 14.0;
 
     // ─────────────── Indentation (tab width) ───────────────
 
@@ -4938,8 +4991,11 @@ public partial class VimEditorControl : UserControl, Editor.Controls.Ime.IEditor
             return;
         }
 
-        // ─── Multi-cursor: Ctrl+D — add cursor at next occurrence of word under cursor ───
-        if (ctrl && !alt && key == Key.D && mode == VimMode.Normal)
+
+        // ─── Multi-cursor: Alt+N — add cursor at next occurrence of word under cursor ───
+        // IdeaVim（multiple-cursors）と同じキー。以前は Ctrl+D だったが、Vim の半画面下スクロールを潰していた
+        // （Ctrl+U の半画面上は効くので上下がそろわない）。
+        if (alt && !ctrl && !shift && key == Key.N && mode == VimMode.Normal)
         {
             _multiCursorManager.AddCursorAtNextOccurrence();
             _keyDownHandledByVim = true;
@@ -6900,6 +6956,7 @@ public partial class VimEditorControl : UserControl, Editor.Controls.Ime.IEditor
                 case VimEventType.TextChanged:
                     needFullUpdate = true;
                     UpdateCaretBlameAnnotation();   // 未保存の編集の間は出さない
+                    Canvas.ClearYankFlash();        // 光らせた範囲は編集でずれる
                     // 編集で行がずれる＝点いていた電球の根拠も動く。世代を進めて問い直す。
                     InvalidateCodeActionBulb();
                     BufferChanged?.Invoke(this, EventArgs.Empty);
@@ -7201,11 +7258,15 @@ public partial class VimEditorControl : UserControl, Editor.Controls.Ime.IEditor
                 case VimEventType.CommandWindowRequested when evt is CommandWindowRequestedEvent cw:
                     OpenCommandWindow(cw);
                     break;
+                case VimEventType.Yanked when evt is YankedEvent yanked && _engine.Options.YankHighlight:
+                    Canvas.FlashYank(yanked.Start, yanked.End, yanked.Linewise);
+                    break;
                 case VimEventType.OptionsChanged:
                     ApplyFoldMethod();
                     ApplyInlayHintsOption();
                     ApplySemanticTokensOption();
                     ApplyBreadcrumbOption();
+                    ApplyStickyLinesOption();
                     needFullUpdate = true;
                     break;
             }
