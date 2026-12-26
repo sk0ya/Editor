@@ -81,8 +81,138 @@ public sealed class TextObjectEngine(TextBuffer buffer)
             't' => GetTagRange(cursor, around),
             's' => GetSentenceRange(cursor, around),
             'p' => GetParagraphRange(cursor, around),
+            'a' => GetArgumentRange(cursor, around),
             _ => null
         };
+    }
+
+    /// <summary>
+    /// 引数のテキストオブジェクト（<c>ia</c> / <c>aa</c>。IdeaVim の argtextobj と同じ）。
+    /// キャレットを囲む最も内側の <c>(…)</c> か <c>[…]</c> を、入れ子の括弧と文字列の中を除いた
+    /// カンマで区切る。<c>ia</c> は引数の前後の空白を除いた本体、<c>aa</c> は区切りのカンマと
+    /// 次の引数までの空白も含む（最後の引数なら前のカンマから）。複数行にまたがってもよい。
+    /// </summary>
+    public (CursorPosition Start, CursorPosition End)? GetArgumentRange(CursorPosition cursor, bool around)
+    {
+        var paren = FindEnclosingPair('(', ')', cursor, around: true);
+        var bracket = FindEnclosingPair('[', ']', cursor, around: true);
+        var pair = (paren, bracket) switch
+        {
+            (null, null) => ((CursorPosition Start, CursorPosition End)?)null,
+            (not null, null) => paren,
+            (null, not null) => bracket,
+            // 開きがキャレットに近い方が内側。
+            _ => Compare(paren!.Value.Start, bracket!.Value.Start) >= 0 ? paren : bracket,
+        };
+        if (pair is null)
+            return null;
+
+        // 括弧の内側を 1 本の文字列に（行の区切りは '\n'）。各文字の位置も控える。
+        var (open, close) = pair.Value;
+        var text = new System.Text.StringBuilder();
+        var positions = new List<CursorPosition>();
+        for (int line = open.Line; line <= close.Line; line++)
+        {
+            var lineText = _buf.GetLine(line);
+            int from = line == open.Line ? open.Column + 1 : 0;
+            int to = line == close.Line ? close.Column : lineText.Length;
+            for (int c = from; c < to; c++)
+            {
+                text.Append(lineText[c]);
+                positions.Add(new CursorPosition(line, c));
+            }
+            if (line < close.Line)
+            {
+                text.Append('\n');
+                positions.Add(new CursorPosition(line, lineText.Length));
+            }
+        }
+
+        var separators = FindTopLevelCommas(text.ToString());
+
+        // キャレットのある引数。括弧そのものの上なら最初／最後の引数、区切りのカンマの上ならその前の引数。
+        int caret = OffsetOf(positions, cursor);
+        int index = 0;
+        if (caret >= positions.Count)
+            index = separators.Count;
+        else if (caret >= 0)
+            while (index < separators.Count && separators[index] < caret)
+                index++;
+
+        int segmentStart = index == 0 ? 0 : separators[index - 1] + 1;
+        int segmentEnd = index == separators.Count ? text.Length : separators[index]; // 含まない
+        var (bodyStart, bodyEnd) = Trim(text, segmentStart, segmentEnd);
+        if (bodyStart > bodyEnd)
+            return null; // 空の括弧・空の引数
+
+        int start = bodyStart, end = bodyEnd;
+        if (around)
+        {
+            if (index < separators.Count)
+            {
+                // 次の引数の頭の手前まで（カンマと後ろの空白）。
+                int nextStart = separators[index] + 1;
+                int nextSegmentEnd = index + 1 == separators.Count ? text.Length : separators[index + 1];
+                var (nextBody, _) = Trim(text, nextStart, nextSegmentEnd);
+                end = nextBody > nextSegmentEnd - 1 ? separators[index] : nextBody - 1;
+            }
+            else if (index > 0)
+            {
+                // 最後の引数：前の引数の終わりの直後から（前のカンマとその前後の空白）。
+                int previousSegmentStart = index == 1 ? 0 : separators[index - 2] + 1;
+                var (_, previousBody) = Trim(text, previousSegmentStart, separators[index - 1]);
+                start = previousBody < previousSegmentStart ? separators[index - 1] : previousBody + 1;
+            }
+        }
+
+        return (positions[start], positions[end]);
+
+        static (int Start, int End) Trim(System.Text.StringBuilder s, int from, int toExclusive)
+        {
+            int a = from, b = toExclusive - 1;
+            while (a <= b && char.IsWhiteSpace(s[a])) a++;
+            while (b >= a && char.IsWhiteSpace(s[b])) b--;
+            return (a, b);
+        }
+
+        static int Compare(CursorPosition x, CursorPosition y)
+            => x.Line != y.Line ? x.Line.CompareTo(y.Line) : x.Column.CompareTo(y.Column);
+
+        static int OffsetOf(List<CursorPosition> all, CursorPosition at)
+        {
+            if (all.Count == 0 || Compare(at, all[0]) < 0)
+                return -1;
+            for (int i = 0; i < all.Count; i++)
+                if (Compare(all[i], at) >= 0)
+                    return i;
+            return all.Count;
+        }
+    }
+
+    /// <summary>入れ子の括弧・文字列の中を除いたカンマの位置。</summary>
+    private static List<int> FindTopLevelCommas(string s)
+    {
+        var commas = new List<int>();
+        int depth = 0;
+        char quote = '\0';
+        for (int i = 0; i < s.Length; i++)
+        {
+            char ch = s[i];
+            if (quote != '\0')
+            {
+                if (ch == '\\') i++;
+                else if (ch == quote || ch == '\n') quote = '\0';
+                continue;
+            }
+            switch (ch)
+            {
+                case '"' or '\'' or '`': quote = ch; break;
+                case '(' or '[' or '{': depth++; break;
+                case ')' or ']' or '}': depth = Math.Max(0, depth - 1); break;
+                case ',' when depth == 0: commas.Add(i); break;
+            }
+        }
+        return commas;
     }
 
     public (CursorPosition Start, CursorPosition End)? GetWordRange(bool bigWord, bool around, CursorPosition cursor, int count)

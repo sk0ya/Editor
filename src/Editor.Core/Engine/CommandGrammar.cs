@@ -214,9 +214,9 @@ public sealed class CommandGrammar
         Add(CommandDefinitionKind.TextObject,
         [
             "iw", "iW", "i(", "i)", "ib", "i{", "i}", "iB", "i[", "i]",
-            "i<", "i>", "i\"", "i'", "i`", "it", "is", "ip",
+            "i<", "i>", "i\"", "i'", "i`", "it", "is", "ip", "ia",
             "aw", "aW", "a(", "a)", "ab", "a{", "a}", "aB", "a[", "a]",
-            "a<", "a>", "a\"", "a'", "a`", "at", "as", "ap"
+            "a<", "a>", "a\"", "a'", "a`", "at", "as", "ap", "aa"
         ]);
         Add(CommandDefinitionKind.Motion,
         [
