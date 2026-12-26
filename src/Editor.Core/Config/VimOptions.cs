@@ -92,6 +92,9 @@ public class VimOptions
     /// <summary>見出し行の最大の行数。</summary>
     public const int StickyLinesMax = 3;
 
+    /// <summary>括弧を入れ子の深さで色分けする（VS Code の Bracket Pair Colorization・Rider の Rainbow Brackets）。</summary>
+    public bool RainbowBrackets { get; set; } = true;
+
     /// <summary>ヤンクした範囲を一瞬光らせる（Neovim の highlight_on_yank・IdeaVim の highlightedyank）。</summary>
     public bool YankHighlight { get; set; } = true;
 
@@ -201,6 +204,7 @@ public class VimOptions
             "inlinesuggest" or "isg"           => Set(() => InlineSuggest = value),
             "stickylines"                      => Set(() => StickyLines = value),
             "yankhighlight" or "yh"            => Set(() => YankHighlight = value),
+            "rainbowbrackets" or "rb"          => Set(() => RainbowBrackets = value),
             "compatible" or "cp"               => null,
             "modeline" or "ml"                 => Set(() => Modeline = value),
             "timeout" or "to"                  => Set(() => Timeout = value),

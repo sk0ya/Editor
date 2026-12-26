@@ -4427,6 +4427,14 @@ public partial class VimEditorControl : UserControl, Editor.Controls.Ime.IEditor
             _ => e.Key
         };
 
+        // 画面内ジャンプの札を出している間の打鍵は、札の選択だけに使う（Vim にも IME にも渡さない）。
+        if (_jumpSession is not null && HandleJumpLabelKey(actualKey, e.KeyboardDevice.Modifiers))
+        {
+            _keyDownHandledByVim = true;
+            e.Handled = true;
+            return;
+        }
+
         // 説明ポップアップ（ホバー）が出ている間のキー。既定はこれまでどおり「打鍵を始めたら引っ込める」
         // ——マウス位置に紐づく表示だから。ただしピン留めしてあれば出したままにし、その札の入切
         // （Ctrl+Shift+K）と写し（Ctrl+Shift+C）、ピン中の Escape だけをここで使い切る。
@@ -5079,6 +5087,14 @@ public partial class VimEditorControl : UserControl, Editor.Controls.Ime.IEditor
         {
             _keyDownHandledByVim = false;
             ClearImeCompositionOverlay();
+            return;
+        }
+
+        // 画面内ジャンプの札の文字（押し下げで文字が分からなかったもの）。Vim へは流さない。
+        if (_jumpSession is not null && HandleJumpLabelText(e.Text))
+        {
+            ClearImeCompositionOverlay();
+            e.Handled = true;
             return;
         }
 
@@ -7262,6 +7278,9 @@ public partial class VimEditorControl : UserControl, Editor.Controls.Ime.IEditor
                 case VimEventType.Yanked when evt is YankedEvent yanked && _engine.Options.YankHighlight:
                     Canvas.FlashYank(yanked.Start, yanked.End, yanked.Linewise);
                     break;
+                case VimEventType.JumpLabelsRequested when evt is JumpLabelsRequestedEvent jump:
+                    StartJumpLabels(jump.Kind);
+                    break;
                 case VimEventType.OptionsChanged:
                     ApplyFoldMethod();
                     ApplyInlayHintsOption();
@@ -7315,6 +7334,10 @@ public partial class VimEditorControl : UserControl, Editor.Controls.Ime.IEditor
             Canvas.SetColorColumn(_engine.Options.ColorColumn);
             Canvas.SetIndentGuides(_engine.Options.IndentGuides, _engine.Options.TabStop);
             Canvas.SetBracketGuides(_engine.Options.BracketGuides, BracketGuideSyntaxForCurrentLanguage());
+            // 括弧の色分け。構文の色付けが無いファイル（素のテキスト）では塗らない。
+            Canvas.SetRainbowBrackets(
+                _engine.Options.RainbowBrackets && _engine.Options.Syntax && _engine.Syntax.LanguageName is not (null or "Text"),
+                BracketGuideSyntaxForCurrentLanguage());
             Canvas.SetScrollbar(!_minimalChrome && _engine.Options.Scrollbar);
             Canvas.SetMinimap(!_minimalChrome && _engine.Options.Minimap);
             Canvas.SetFoldColumn(_engine.Options.FoldColumn);

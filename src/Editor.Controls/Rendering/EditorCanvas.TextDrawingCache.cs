@@ -49,12 +49,15 @@ public partial class EditorCanvas
     /// <para>折り返した行は段（<paramref name="StartColumn"/>）ごとに別の絵にする。1つの絵を段どうしで共有すると、
     /// WPF は最初に実体化した段の横のサブピクセル位置で他の段の文字も描き、スクロールの経緯によって縁の
     /// アンチエイリアスが変わった（従来は段ごとに文字を組んでいた）。</para></summary>
-    private readonly record struct LineTextKey(string Text, SyntaxToken[]? Tokens, int StartColumn)
+    // Brackets：括弧の色分けの「桁:深さ」（値で比べる。上の行の編集で深さが変わった行だけ作り直す）。
+    private readonly record struct LineTextKey(string Text, SyntaxToken[]? Tokens, int StartColumn, string? Brackets = null)
     {
         public bool Equals(LineTextKey other) =>
-            ReferenceEquals(Text, other.Text) && ReferenceEquals(Tokens, other.Tokens) && StartColumn == other.StartColumn;
+            ReferenceEquals(Text, other.Text) && ReferenceEquals(Tokens, other.Tokens) && StartColumn == other.StartColumn
+            && string.Equals(Brackets, other.Brackets, StringComparison.Ordinal);
         public override int GetHashCode() =>
-            HashCode.Combine(RuntimeHelpers.GetHashCode(Text), Tokens is null ? 0 : RuntimeHelpers.GetHashCode(Tokens), StartColumn);
+            HashCode.Combine(RuntimeHelpers.GetHashCode(Text), Tokens is null ? 0 : RuntimeHelpers.GetHashCode(Tokens), StartColumn,
+                Brackets is null ? 0 : StringComparer.Ordinal.GetHashCode(Brackets));
     }
 
     /// <summary>本文層の1行。縦の位置だけを <see cref="ContainerVisual.Offset"/> で持ち、縦スクロールでは
@@ -249,7 +252,8 @@ public partial class EditorCanvas
         var diagnostics = _decoratingDiagnostics ? _diagnostics : null;
         var theme = Theme;
         double pixelsPerDip = GetDpi();
-        var key = new LineTextKey(lineText, tokens, startColumn);
+        var brackets = BracketColorsForLine(lineIndex, lineText);
+        var key = new LineTextKey(lineText, tokens, startColumn, brackets);
 
         if (!_lineTextDrawings.TryGetValue(key, out var entry)
             || !ReferenceEquals(entry.SemanticTokens, semantic)
@@ -262,7 +266,7 @@ public partial class EditorCanvas
             || entry.FontSize != _fontSize
             || entry.PixelsPerDip != pixelsPerDip)
         {
-            var (drawing, height) = BuildLineTextDrawing(lineIndex, lineText);
+            var (drawing, height) = BuildLineTextDrawing(lineIndex, lineText, brackets);
             entry = new LineTextDrawing
             {
                 LineIndex = lineIndex, SemanticTokens = semantic, Diagnostics = diagnostics,
@@ -280,7 +284,7 @@ public partial class EditorCanvas
     /// 診断の薄字／取り消し線を載せて、原点に描いた絵にする（従来の <see cref="DrawLineTextWithSegments"/>
     /// の速い経路と同じ組み方——行全体を1つで組むので字間・合字がキャレットの位置計算と一致する）。
     /// </summary>
-    private (Drawing Drawing, double Height) BuildLineTextDrawing(int lineIndex, string lineText)
+    private (Drawing Drawing, double Height) BuildLineTextDrawing(int lineIndex, string lineText, string? brackets = null)
     {
         var ft = FormatText(lineText, Theme.Foreground);
         var segments = BuildColorSegments(lineIndex, lineText.Length);
@@ -295,6 +299,7 @@ public partial class EditorCanvas
                 ApplySemanticModifierStyle(ft, start, count, italic, deprecated);
             }
         }
+        ApplyBracketColors(ft, lineText, brackets);
         ApplyDiagnosticDecorations(ft, lineIndex, lineText, 0, lineText.Length);
 
         var group = new DrawingGroup();

@@ -229,7 +229,7 @@ public static class BracketGuideScanner
         return true;
     }
 
-    private static bool Matches(string line, int index, string? token)
+    internal static bool Matches(string line, int index, string? token)
     {
         if (token is not { Length: > 0 }) return false;
         if (index + token.Length > line.Length) return false;
@@ -237,7 +237,7 @@ public static class BracketGuideScanner
     }
 
     /// <summary>開き引用符の位置から、閉じ引用符の次（無ければ行末）まで飛ばす。</summary>
-    private static int SkipQuoted(string line, int start, char quote)
+    internal static int SkipQuoted(string line, int start, char quote)
     {
         for (int i = start + 1; i < line.Length; i++)
         {

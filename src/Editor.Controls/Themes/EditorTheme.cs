@@ -55,6 +55,14 @@ public class EditorTheme
     public Brush BracketGuideBrush { get; init; } = new SolidColorBrush(Color.FromArgb(0x60, 0x80, 0x80, 0x9A));
     public Brush BracketGuideActiveBrush { get; init; } = new SolidColorBrush(Color.FromArgb(0xD0, 0xA0, 0xA8, 0xC8));
 
+    // 括弧の色分け（入れ子の深さで順に使う。既定は VS Code の暗色と同じ金・紫・青）。
+    public IReadOnlyList<Brush> BracketPairBrushes { get; init; } =
+    [
+        new SolidColorBrush(Color.FromRgb(0xFF, 0xD7, 0x00)),
+        new SolidColorBrush(Color.FromRgb(0xDA, 0x70, 0xD6)),
+        new SolidColorBrush(Color.FromRgb(0x17, 0x9F, 0xFF)),
+    ];
+
     // Git merge conflict marker colors
     public SolidColorBrush ConflictOursHeader   { get; init; } = new SolidColorBrush(Color.FromArgb(0x55, 0xFF, 0x6B, 0x6B));
     public SolidColorBrush ConflictSeparator    { get; init; } = new SolidColorBrush(Color.FromArgb(0x55, 0xFF, 0xD7, 0x00));
@@ -496,6 +504,7 @@ public class EditorTheme
             IndentGuideBrush = IndentGuideBrush,
             BracketGuideBrush = BracketGuideBrush,
             BracketGuideActiveBrush = BracketGuideActiveBrush,
+            BracketPairBrushes = BracketPairBrushes,
         };
     }
 
@@ -537,6 +546,7 @@ public class EditorTheme
             IndentGuideBrush = IndentGuideBrush,
             BracketGuideBrush = BracketGuideBrush,
             BracketGuideActiveBrush = BracketGuideActiveBrush,
+            BracketPairBrushes = BracketPairBrushes,
         };
     }
 }

@@ -2266,6 +2266,10 @@ public partial class EditorCanvas : FrameworkElement
 
                 // Extra cursors (multi-cursor mode)
                 DrawExtraCursors(over, l, y, textLeft, lineText);
+
+                // 画面内ジャンプの札（飛び先の単語の頭に重ねる）
+                if (_jumpLabelsByLine.Count > 0)
+                    DrawJumpLabels(over, l, y, textLeft, lineText, segment.StartColumn, GetSegmentEndColumn(vi));
             }
             catch (System.Exception ex)
             {

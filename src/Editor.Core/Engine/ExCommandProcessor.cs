@@ -469,6 +469,10 @@ public class ExCommandProcessor
         if (_lspCommands.TryHandle(cmd, out var lspSimpleResult, formatRange))
             return lspSimpleResult;
 
+        // :JumpWord / :JumpSelect / :JumpLine と、.vimrc の :vsc ツール.InvokePeasyMotion* — see ExCommands/JumpCommands.cs
+        if (ExCommands.JumpCommands.TryHandle(cmd, out var jumpResult))
+            return jumpResult;
+
         // :Git* commands — see ExCommands/GitCommands.cs
         if (ExCommands.GitCommands.TryHandle(cmd, out var gitResult))
             return gitResult;
@@ -1350,6 +1354,7 @@ public class ExCommandProcessor
         "Lsp", "LspList", "LspAdd", "LspRemove", "LspReset",
         "Fmt", "FmtList", "FmtSet", "FmtRemove",
         "read", "r",
+        "JumpWord", "JumpSelect", "JumpLine",
         "Git blame", "Gblame",
         "Git status", "Gstatus", "gs",
         "Git commit", "Gcommit",

@@ -79,6 +79,8 @@ public enum VimEventType
     CommandWindowRequested,
     /// <summary>ヤンクした（ホストが範囲を一瞬光らせる・<see cref="YankedEvent"/>）。</summary>
     Yanked,
+    /// <summary>画面内ジャンプの札を出してほしい（<see cref="JumpLabelsRequestedEvent"/>）。</summary>
+    JumpLabelsRequested,
 }
 
 /// <summary>Window commands the host owns (:only, :resize, Ctrl-W = + - &lt; &gt; _ |, :wincmd x/r/T/p/t/b).</summary>
@@ -391,6 +393,8 @@ public record OpenFileRequestedEvent(string FilePath) : VimEvent(VimEventType.Op
 public record StatusMessageEvent(string Message) : VimEvent(VimEventType.StatusMessage);
 /// <summary>ヤンクした範囲（両端を含む）。<c>Linewise</c> なら行全体。</summary>
 public record YankedEvent(CursorPosition Start, CursorPosition End, bool Linewise) : VimEvent(VimEventType.Yanked);
+/// <summary>画面内ジャンプ（:JumpWord など・.vimrc の :vsc ツール.InvokePeasyMotion）。札を出して打鍵を受けるのはホスト。</summary>
+public record JumpLabelsRequestedEvent(Editor.Core.Navigation.JumpLabelKind Kind) : VimEvent(VimEventType.JumpLabelsRequested);
 /// <summary><c>Text</c> includes the prompt (":", "/", "?"); <c>Cursor</c> is the caret index in it (-1 = at the end).</summary>
 public record CommandLineChangedEvent(string Text, int Cursor = -1) : VimEvent(VimEventType.CommandLineChanged);
 /// <summary>

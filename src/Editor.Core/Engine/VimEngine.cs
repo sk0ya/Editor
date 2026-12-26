@@ -129,6 +129,9 @@ public class VimEngine
         _runtime.SetCursorPosition(position);
     public IReadOnlyList<VimEvent> SetSelection(Selection selection) =>
         _runtime.SetSelection(selection);
+    /// <summary>ジャンプとして動く（ジャンプの記録と <c>'</c> の印に今の位置を残す。<c>''</c>・Ctrl+O で戻れる）。</summary>
+    public IReadOnlyList<VimEvent> JumpTo(CursorPosition position) =>
+        _runtime.JumpTo(position);
     public IReadOnlyList<VimEvent> ProcessKey(
         string key,
         bool ctrl = false,

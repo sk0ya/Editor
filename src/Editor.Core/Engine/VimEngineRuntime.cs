@@ -1360,6 +1360,15 @@ internal sealed partial class VimEngineRuntime
     }
 
     // Move cursor to an arbitrary position (used for mouse click).
+    /// <summary>ジャンプとして動く（画面内ジャンプなど）：今の位置をジャンプの記録と <c>'</c> の印に残してから移る。
+    /// <c>''</c>・Ctrl+O で戻れる。</summary>
+    public IReadOnlyList<VimEvent> JumpTo(CursorPosition pos)
+    {
+        _markManager.AddJump(_cursor);
+        _markManager.SetMark('\'', _cursor);
+        return SetCursorPosition(pos);
+    }
+
     public IReadOnlyList<VimEvent> SetCursorPosition(CursorPosition pos)
     {
         var buf = CurrentBuffer;
