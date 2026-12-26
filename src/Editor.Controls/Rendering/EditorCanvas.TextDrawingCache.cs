@@ -102,6 +102,8 @@ public partial class EditorCanvas
     protected override void OnRender(DrawingContext dc)
     {
         BeginTextDrawingFrame();
+        // 滑らかなスクロールの最中は、このフレームだけ描く位置に差し替える（EditorCanvas.SmoothScroll.cs）。
+        double logicalScrollY = BeginSmoothRender();
         try
         {
             using var over = _overlayLayer.RenderOpen();
@@ -109,6 +111,7 @@ public partial class EditorCanvas
         }
         finally
         {
+            _scrollOffsetY = logicalScrollY;
             _frameDpi = double.NaN;
         }
     }

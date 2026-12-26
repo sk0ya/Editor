@@ -92,6 +92,10 @@ public class VimOptions
     /// <summary>見出し行の最大の行数。</summary>
     public const int StickyLinesMax = 3;
 
+    /// <summary>3 行以上動くスクロールを滑らかにする（VS Code の Smooth Scrolling）。Vim の <c>smoothscroll</c>（折り返し行を画面の行単位で
+    /// 送る）とは別物なので名前を分けた。既定は切（ホストが入れる）。</summary>
+    public bool ScrollAnimation { get; set; } = false;
+
     /// <summary>括弧を入れ子の深さで色分けする（VS Code の Bracket Pair Colorization・Rider の Rainbow Brackets）。</summary>
     public bool RainbowBrackets { get; set; } = true;
 
@@ -205,6 +209,7 @@ public class VimOptions
             "stickylines"                      => Set(() => StickyLines = value),
             "yankhighlight" or "yh"            => Set(() => YankHighlight = value),
             "rainbowbrackets" or "rb"          => Set(() => RainbowBrackets = value),
+            "scrollanimation"                  => Set(() => ScrollAnimation = value),
             "compatible" or "cp"               => null,
             "modeline" or "ml"                 => Set(() => Modeline = value),
             "timeout" or "to"                  => Set(() => Timeout = value),

@@ -1148,6 +1148,19 @@ internal sealed partial class VimEngineRuntime
     /// as saving a clipboard image and dropping a Markdown link in its place. Participates
     /// in undo and emits TextChanged/CursorMoved, so callers can treat it like a keypress.
     /// </summary>
+    /// <summary>ホストから渡した文字を Vim の <c>p</c> と同じに貼る（クリップボードの履歴から貼るなど）。改行で終わる文字は行単位で
+    /// 下の行に、それ以外はキャレットの後ろに。Insert／Replace ではキャレットの位置に入れる。取り消しは 1 回。</summary>
+    public IReadOnlyList<VimEvent> PutText(string text)
+    {
+        var events = new List<VimEvent>();
+        if (string.IsNullOrEmpty(text)) return events;
+        if (_mode is VimMode.Insert or VimMode.Replace || !text.EndsWith('\n'))
+            return PasteText(text, after: true);
+        var lines = text.Replace("\r\n", "\n").TrimEnd('\n').Split('\n');
+        ExecuteEdit(events, tx => tx.Cursor = _clipboardOps.InsertLinewisePaste(tx.Cursor, lines, after: true));
+        return events;
+    }
+
     public IReadOnlyList<VimEvent> PasteText(string text, bool after = true)
     {
         var events = new List<VimEvent>();

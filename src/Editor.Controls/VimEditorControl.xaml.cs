@@ -3144,6 +3144,15 @@ public partial class VimEditorControl : UserControl, Editor.Controls.Ime.IEditor
             _ = RefreshGitDiffAsync();
     }
 
+    /// <summary>ホストが渡した文字を Vim の <c>p</c> と同じに貼る（改行で終わる文字は行単位で下の行に・Insert ではキャレットの位置に）。
+    /// クリップボードの履歴から貼るなど。取り消しは 1 回。</summary>
+    public void PutText(string text)
+    {
+        if (string.IsNullOrEmpty(text)) return;
+        ClearSelectionRangeState();
+        ProcessVimEvents(_engine.PutText(text));
+    }
+
     public void NavigateTo(int line, int column)
     {
         ClearSelectionRangeState();
@@ -7334,6 +7343,7 @@ public partial class VimEditorControl : UserControl, Editor.Controls.Ime.IEditor
             Canvas.SetColorColumn(_engine.Options.ColorColumn);
             Canvas.SetIndentGuides(_engine.Options.IndentGuides, _engine.Options.TabStop);
             Canvas.SetBracketGuides(_engine.Options.BracketGuides, BracketGuideSyntaxForCurrentLanguage());
+            Canvas.SmoothScrolling = _engine.Options.ScrollAnimation;
             // 括弧の色分け。構文の色付けが無いファイル（素のテキスト）では塗らない。
             Canvas.SetRainbowBrackets(
                 _engine.Options.RainbowBrackets && _engine.Options.Syntax && _engine.Syntax.LanguageName is not (null or "Text"),

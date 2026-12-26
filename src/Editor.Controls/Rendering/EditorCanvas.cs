@@ -1066,12 +1066,14 @@ public partial class EditorCanvas : FrameworkElement
 
     public void ScrollTo(double offsetY, double offsetX = 0)
     {
+        double previousOffsetY = _scrollOffsetY;
         double maxOffsetY = MaxScrollOffsetY;
         double maxOffsetX = EffectiveWrapLines
             ? 0
             : Math.Max(0, TotalContentWidth - UsableViewportWidth);
         _scrollOffsetY = Math.Clamp(offsetY, 0, maxOffsetY);
         _scrollOffsetX = EffectiveWrapLines ? 0 : Math.Clamp(offsetX, 0, maxOffsetX);
+        AnimateScrollFrom(previousOffsetY);
         ScrollChanged?.Invoke(_scrollOffsetY, _scrollOffsetX);
         InvalidateVisual();
     }
@@ -3947,6 +3949,7 @@ public partial class EditorCanvas : FrameworkElement
             : Math.Max(0, TotalContentWidth - UsableViewportWidth);
         _scrollOffsetY = Math.Clamp(_scrollOffsetY, 0, maxOffsetY);
         _scrollOffsetX = EffectiveWrapLines ? 0 : Math.Clamp(_scrollOffsetX, 0, maxOffsetX);
+        AnimateScrollFrom(previousOffsetY);
         if (_scrollOffsetY != previousOffsetY || _scrollOffsetX != previousOffsetX)
             ScrollChanged?.Invoke(_scrollOffsetY, _scrollOffsetX);
         else

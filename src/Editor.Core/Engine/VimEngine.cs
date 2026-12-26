@@ -102,6 +102,9 @@ public class VimEngine
         _runtime.SetViewportState(topLine, visibleLines);
     public void SetClipboardProvider(IClipboardProvider provider) =>
         _runtime.SetClipboardProvider(provider);
+    /// <summary>Vim の <c>p</c> と同じに貼る（改行で終わる文字は行単位で下の行に・Insert ではキャレットの位置に）。</summary>
+    public IReadOnlyList<VimEvent> PutText(string text) =>
+        _runtime.PutText(text);
     public IReadOnlyList<VimEvent> PasteText(string text, bool after = true) =>
         _runtime.PasteText(text, after);
     public void LoadFoldRanges(IEnumerable<(int StartLine, int EndLine)> ranges) =>
