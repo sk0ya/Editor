@@ -9,11 +9,11 @@
     <Border x:Name="MessageBorder" Padding="8,4" Visibility="Collapsed" BorderThickness="0,1,0,0">
         <DockPanel>
             <TextBlock x:Name="MessageHint" DockPanel.Dock="Bottom" Margin="0,4,0,0"
-                       FontFamily="Cascadia Code, Consolas" FontSize="11"
+                       FontFamily="{x:Static local:EditorFonts.Chrome}" FontSize="11"
                        Text="Enter・Esc・Space で閉じる"/>
             <ScrollViewer x:Name="MessageScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto"
                           Focusable="False">
-                <TextBlock x:Name="MessageText" FontFamily="Cascadia Code, Consolas" FontSize="12"/>
+                <TextBlock x:Name="MessageText" FontFamily="{x:Static local:EditorFonts.Chrome}" FontSize="12"/>
             </ScrollViewer>
         </DockPanel>
     </Border>
@@ -22,17 +22,17 @@
     <Border x:Name="CommandWindowBorder" Padding="8,4" Visibility="Collapsed" BorderThickness="0,1,0,0">
         <DockPanel>
             <TextBlock x:Name="CommandWindowTitle" DockPanel.Dock="Top" Margin="0,0,0,4"
-                       FontFamily="Cascadia Code, Consolas" FontSize="11"/>
+                       FontFamily="{x:Static local:EditorFonts.Chrome}" FontSize="11"/>
             <TextBlock x:Name="CommandWindowStatus" DockPanel.Dock="Bottom" Margin="0,4,0,0"
-                       FontFamily="Cascadia Code, Consolas" FontSize="11"/>
-            <TextBlock x:Name="CommandWindowText" FontFamily="Cascadia Code, Consolas" FontSize="13"/>
+                       FontFamily="{x:Static local:EditorFonts.Chrome}" FontSize="11"/>
+            <TextBlock x:Name="CommandWindowText" FontFamily="{x:Static local:EditorFonts.Chrome}" FontSize="13"/>
         </DockPanel>
     </Border>
 
     <!-- Wildmenu completion bar (hidden when no completions) -->
     <Border x:Name="WildmenuBorder" Padding="6,2" Visibility="Collapsed">
         <TextBlock x:Name="WildmenuText"
-                   FontFamily="Cascadia Code, Consolas" FontSize="12"
+                   FontFamily="{x:Static local:EditorFonts.Chrome}" FontSize="12"
                    TextWrapping="Wrap"/>
     </Border>
 
@@ -45,7 +45,7 @@
 
         <!-- Mode indicator -->
         <Border x:Name="ModeBorder" Grid.Column="0" Padding="8,2" MinWidth="80">
-            <TextBlock x:Name="ModeText" FontFamily="Cascadia Code, Consolas" FontSize="13"
+            <TextBlock x:Name="ModeText" FontFamily="{x:Static local:EditorFonts.Chrome}" FontSize="13"
                        FontWeight="Bold" VerticalAlignment="Center"/>
         </Border>
 
@@ -60,40 +60,40 @@
                 <!-- 文字色・地の色は Theme から塗る（VimStatusBar.ApplyTheme）。 -->
                 <local:PriorityLinePanel x:Name="FileInfoPanel" ClipToBounds="True" VerticalAlignment="Center" Margin="8,0" HorizontalAlignment="Left">
                     <TextBlock x:Name="FileText" local:PriorityLinePanel.Priority="1"
-                               FontFamily="Cascadia Code, Consolas" FontSize="12"
+                               FontFamily="{x:Static local:EditorFonts.Chrome}" FontSize="12"
                                VerticalAlignment="Center"
                                TextTrimming="CharacterEllipsis"/>
                     <TextBlock x:Name="FormatText" local:PriorityLinePanel.Priority="2"
-                               FontFamily="Cascadia Code, Consolas" FontSize="12"
+                               FontFamily="{x:Static local:EditorFonts.Chrome}" FontSize="12"
                                VerticalAlignment="Center" Background="Transparent"
                                MouseLeftButtonUp="OnFormatTextClicked"/>
                     <TextBlock x:Name="EncodingText" local:PriorityLinePanel.Priority="3"
-                               FontFamily="Cascadia Code, Consolas" FontSize="12"
+                               FontFamily="{x:Static local:EditorFonts.Chrome}" FontSize="12"
                                VerticalAlignment="Center" Background="Transparent"
                                MouseLeftButtonUp="OnEncodingTextClicked"/>
                     <TextBlock x:Name="ModifiedText" local:PriorityLinePanel.Priority="0"
-                               FontFamily="Cascadia Code, Consolas" FontSize="12"
+                               FontFamily="{x:Static local:EditorFonts.Chrome}" FontSize="12"
                                VerticalAlignment="Center"/>
                 </local:PriorityLinePanel>
-                <TextBlock x:Name="CommandText" FontFamily="Cascadia Code, Consolas" FontSize="13"
+                <TextBlock x:Name="CommandText" FontFamily="{x:Static local:EditorFonts.Chrome}" FontSize="13"
                            VerticalAlignment="Center" Padding="4,0"
                            TextTrimming="CharacterEllipsis"
                            Visibility="Collapsed"/>
             </Grid>
 
             <!-- Git branch -->
-            <TextBlock x:Name="BranchText" DockPanel.Dock="Right" FontFamily="Cascadia Code, Consolas" FontSize="12"
+            <TextBlock x:Name="BranchText" DockPanel.Dock="Right" FontFamily="{x:Static local:EditorFonts.Chrome}" FontSize="12"
                        VerticalAlignment="Center" Padding="8,0"
                        TextTrimming="CharacterEllipsis" MaxWidth="220" Visibility="Collapsed"/>
 
             <!-- Status message -->
-            <TextBlock x:Name="StatusText" FontFamily="Cascadia Code, Consolas" FontSize="12"
+            <TextBlock x:Name="StatusText" FontFamily="{x:Static local:EditorFonts.Chrome}" FontSize="12"
                        VerticalAlignment="Center" Padding="8,0" TextAlignment="Right"
                        TextTrimming="CharacterEllipsis"/>
         </DockPanel>
 
         <!-- Cursor position -->
-        <TextBlock x:Name="PosText" Grid.Column="2" FontFamily="Cascadia Code, Consolas" FontSize="12"
+        <TextBlock x:Name="PosText" Grid.Column="2" FontFamily="{x:Static local:EditorFonts.Chrome}" FontSize="12"
                    VerticalAlignment="Center" Padding="8,0" MinWidth="120" TextAlignment="Right"/>
     </Grid>
     </StackPanel>

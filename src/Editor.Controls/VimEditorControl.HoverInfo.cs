@@ -346,7 +346,7 @@ public partial class VimEditorControl
     {
         _hoverPopupViewer!.Document = HoverContentBuilder.Build(
             _hoverDiagnostics, _hoverBlocks, _theme,
-            new FontFamily($"{_editorFontFamily}, Consolas"), Math.Max(11, _editorFontSize - 1.5),
+            EditorFonts.Create($"{_editorFontFamily}, Consolas"), Math.Max(11, _editorFontSize - 1.5),
             _syntaxLanguages,
             new HoverFixSection(
                 _hoverHasDiagnostics, _hoverFixesExpanded, _hoverFixesLoading, _hoverFixesLoaded,

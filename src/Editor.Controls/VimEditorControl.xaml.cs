@@ -1371,7 +1371,7 @@ public partial class VimEditorControl : UserControl, Editor.Controls.Ime.IEditor
             return;
         }
 
-        var mono = new System.Windows.Media.FontFamily(_editorFontFamily);
+        var mono = EditorFonts.Create(_editorFontFamily);
 
         // Symbol path only (no leading file-name label — the outermost symbol is usually
         // named like the file, which otherwise reads as "file › file").
@@ -5984,7 +5984,7 @@ public partial class VimEditorControl : UserControl, Editor.Controls.Ime.IEditor
         bool isError = text.Contains("fail", StringComparison.OrdinalIgnoreCase)
                     || text.Contains("error", StringComparison.OrdinalIgnoreCase);
         var accent   = isError ? _theme.DiagnosticError : _theme.LinkColor;
-        var mono     = new System.Windows.Media.FontFamily("Cascadia Code, Consolas");
+        var mono     = EditorFonts.Chrome;
 
         int lineCount = text.Length == 0 ? 0 : text.Split('\n').Length;
 

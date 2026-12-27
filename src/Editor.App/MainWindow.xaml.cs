@@ -353,7 +353,7 @@ public partial class MainWindow : Window
             BorderBrush = new SolidColorBrush(Color.FromRgb(0x5A, 0x5A, 0x5A)),
             CaretBrush = new SolidColorBrush(Colors.White),
             SelectionBrush = new SolidColorBrush(Color.FromRgb(0x09, 0x47, 0x71)),
-            FontFamily = new FontFamily("Cascadia Code, Consolas"),
+            FontFamily = EditorFonts.Chrome,
             FontSize = 13,
             Padding = new Thickness(6, 4, 6, 4)
         };
@@ -380,7 +380,7 @@ public partial class MainWindow : Window
             Text = message,
             Foreground = new SolidColorBrush(Color.FromRgb(0xCC, 0xCC, 0xCC)),
             Margin = new Thickness(12, 10, 12, 4),
-            FontFamily = new FontFamily("Cascadia Code, Consolas"),
+            FontFamily = EditorFonts.Chrome,
             FontSize = 12
         });
         panel.Children.Add(textBox);
@@ -1859,7 +1859,7 @@ public partial class MainWindow : Window
             var text = new TextBlock
             {
                 Text       = label,
-                FontFamily = new FontFamily("Cascadia Code, Consolas"),
+                FontFamily = EditorFonts.Chrome,
                 FontSize   = 11,
                 FontWeight = FontWeights.SemiBold,
             };
@@ -2520,7 +2520,7 @@ public partial class MainWindow : Window
                 Width             = lineNumW,
                 TextAlignment     = TextAlignment.Right,
                 Padding           = new Thickness(4, 1, 8, 1),
-                FontFamily        = new FontFamily("Cascadia Code, Consolas"),
+                FontFamily        = EditorFonts.Chrome,
                 FontSize          = 12,
                 VerticalAlignment = VerticalAlignment.Top,
             };
@@ -2529,7 +2529,7 @@ public partial class MainWindow : Window
 
             var contentTB = new TextBlock
             {
-                FontFamily   = new FontFamily("Cascadia Code, Consolas"),
+                FontFamily   = EditorFonts.Chrome,
                 FontSize     = 12,
                 Foreground   = theme.Foreground,
                 Padding      = new Thickness(0, 1, 4, 1),

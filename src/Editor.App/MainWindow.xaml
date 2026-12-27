@@ -198,7 +198,7 @@
         <!-- ── Settings radio button ── -->
         <Style x:Key="SettingRadioButton" TargetType="RadioButton">
             <Setter Property="Foreground" Value="#CCCCCC"/>
-            <Setter Property="FontFamily" Value="Cascadia Code, Consolas"/>
+            <Setter Property="FontFamily" Value="{x:Static controls:EditorFonts.Chrome}"/>
             <Setter Property="FontSize" Value="13"/>
             <Setter Property="Margin" Value="0,4,0,0"/>
             <Setter Property="Cursor" Value="Hand"/>
@@ -235,7 +235,7 @@
 
         <Style x:Key="SettingCheckBox" TargetType="CheckBox">
             <Setter Property="Foreground" Value="#CCCCCC"/>
-            <Setter Property="FontFamily" Value="Cascadia Code, Consolas"/>
+            <Setter Property="FontFamily" Value="{x:Static controls:EditorFonts.Chrome}"/>
             <Setter Property="FontSize" Value="13"/>
             <Setter Property="Margin" Value="0,4,0,0"/>
             <Setter Property="Cursor" Value="Hand"/>
@@ -446,7 +446,7 @@
                                                       Margin="0,4,4,4"
                                                       RecognizesAccessKey="True"
                                                       TextBlock.Foreground="{TemplateBinding Foreground}"
-                                                      TextBlock.FontFamily="Cascadia Code, Consolas"
+                                                      TextBlock.FontFamily="{x:Static controls:EditorFonts.Chrome}"
                                                       TextBlock.FontSize="12"/>
                                     <TextBlock x:Name="SubArrow"
                                                Grid.Column="2"
@@ -511,7 +511,7 @@
             <Setter Property="Foreground" Value="#CCCCCC"/>
             <Setter Property="BorderThickness" Value="0"/>
             <Setter Property="Padding" Value="10,5"/>
-            <Setter Property="FontFamily" Value="Cascadia Code, Consolas"/>
+            <Setter Property="FontFamily" Value="{x:Static controls:EditorFonts.Chrome}"/>
             <Setter Property="FontSize" Value="13"/>
             <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
             <Setter Property="Template">
@@ -838,7 +838,7 @@
                     <TextBlock Text="EXPLORER"
                                FontSize="11" FontWeight="Bold"
                                Foreground="#BBBBBB"
-                               FontFamily="Cascadia Code, Consolas"
+                               FontFamily="{x:Static controls:EditorFonts.Chrome}"
                                VerticalAlignment="Center"/>
                 </Border>
 
@@ -849,7 +849,7 @@
                                FontSize="12"
                                FontWeight="SemiBold"
                                Foreground="#CCCCCC"
-                               FontFamily="Cascadia Code, Consolas"
+                               FontFamily="{x:Static controls:EditorFonts.Chrome}"
                                TextTrimming="CharacterEllipsis"/>
                 </Border>
 
@@ -858,7 +858,7 @@
                           Background="Transparent"
                           BorderThickness="0"
                           Foreground="#CCCCCC"
-                          FontFamily="Cascadia Code, Consolas"
+                          FontFamily="{x:Static controls:EditorFonts.Chrome}"
                           FontSize="13"
                           ScrollViewer.HorizontalScrollBarVisibility="Auto"
                           VirtualizingStackPanel.IsVirtualizing="False"
@@ -880,7 +880,7 @@
                     <TextBlock Text="設定"
                                FontSize="11" FontWeight="Bold"
                                Foreground="#BBBBBB"
-                               FontFamily="Cascadia Code, Consolas"
+                               FontFamily="{x:Static controls:EditorFonts.Chrome}"
                                VerticalAlignment="Center"/>
                 </Border>
 
@@ -890,7 +890,7 @@
                         <TextBlock Text="エディタ"
                                    FontSize="11" FontWeight="SemiBold"
                                    Foreground="#888888"
-                                   FontFamily="Cascadia Code, Consolas"
+                                   FontFamily="{x:Static controls:EditorFonts.Chrome}"
                                    Margin="0,0,0,6"/>
                         <CheckBox x:Name="VimEnabledCheck"
                                   Content="Vimキーバインドを有効にする"
@@ -904,7 +904,7 @@
                         <TextBlock Text="タブの位置"
                                    FontSize="11" FontWeight="SemiBold"
                                    Foreground="#888888"
-                                   FontFamily="Cascadia Code, Consolas"
+                                   FontFamily="{x:Static controls:EditorFonts.Chrome}"
                                    Margin="0,0,0,6"/>
                         <RadioButton x:Name="TabPositionTop"
                                      Content="上 (Top)"
@@ -938,7 +938,7 @@
                         <TextBlock Text="カラーテーマ"
                                    FontSize="11" FontWeight="SemiBold"
                                    Foreground="#888888"
-                                   FontFamily="Cascadia Code, Consolas"
+                                   FontFamily="{x:Static controls:EditorFonts.Chrome}"
                                    Margin="0,0,0,6"/>
                         <RadioButton x:Name="ThemeDraculaRb"
                                      Content="Dracula"
@@ -979,7 +979,7 @@
                             <TextBlock Text="背景色"
                                        FontSize="11" FontWeight="SemiBold"
                                        Foreground="#888888"
-                                       FontFamily="Cascadia Code, Consolas"
+                                       FontFamily="{x:Static controls:EditorFonts.Chrome}"
                                        VerticalAlignment="Center"/>
                             <Border x:Name="BgColorSwatch"
                                     Width="12" Height="12" CornerRadius="2"
@@ -997,7 +997,7 @@
                             <TextBlock Text="アクセントカラー"
                                        FontSize="11" FontWeight="SemiBold"
                                        Foreground="#888888"
-                                       FontFamily="Cascadia Code, Consolas"
+                                       FontFamily="{x:Static controls:EditorFonts.Chrome}"
                                        VerticalAlignment="Center"/>
                             <Border x:Name="AccentColorSwatch"
                                     Width="12" Height="12" CornerRadius="2"
@@ -1014,7 +1014,7 @@
                         <TextBlock Text="Markdownプレビュー"
                                    FontSize="11" FontWeight="SemiBold"
                                    Foreground="#888888"
-                                   FontFamily="Cascadia Code, Consolas"
+                                   FontFamily="{x:Static controls:EditorFonts.Chrome}"
                                    Margin="0,0,0,6"/>
                         <RadioButton x:Name="MdPreviewDraculaRb"
                                      Content="Dracula"
@@ -1057,7 +1057,7 @@
                     <TextBlock Text="アウトライン"
                                FontSize="11" FontWeight="Bold"
                                Foreground="#BBBBBB"
-                               FontFamily="Cascadia Code, Consolas"
+                               FontFamily="{x:Static controls:EditorFonts.Chrome}"
                                VerticalAlignment="Center"/>
                 </Border>
 
@@ -1066,7 +1066,7 @@
                          Background="Transparent"
                          BorderThickness="0"
                          Foreground="#CCCCCC"
-                         FontFamily="Cascadia Code, Consolas"
+                         FontFamily="{x:Static controls:EditorFonts.Chrome}"
                          FontSize="13"
                          ScrollViewer.HorizontalScrollBarVisibility="Auto"
                          VirtualizingStackPanel.IsVirtualizing="True"
@@ -1173,7 +1173,7 @@
                                 <Setter Property="Foreground" Value="#888888"/>
                                 <Setter Property="BorderThickness" Value="0"/>
                                 <Setter Property="Padding" Value="12,4"/>
-                                <Setter Property="FontFamily" Value="Cascadia Code, Consolas"/>
+                                <Setter Property="FontFamily" Value="{x:Static controls:EditorFonts.Chrome}"/>
                                 <Setter Property="FontSize" Value="12"/>
                                 <Setter Property="Template">
                                     <Setter.Value>
@@ -1311,7 +1311,7 @@
                                         ToolTip="grep 結果を一括置換"/>
                                 <TextBlock x:Name="RefPanelTitle"
                                            Text="REFERENCES"
-                                           FontFamily="Cascadia Code, Consolas"
+                                           FontFamily="{x:Static controls:EditorFonts.Chrome}"
                                            FontSize="11"
                                            FontWeight="Bold"
                                            Foreground="#888888"
@@ -1324,7 +1324,7 @@
                                  Background="Transparent"
                                  BorderThickness="0"
                                  Foreground="#CCCCCC"
-                                 FontFamily="Cascadia Code, Consolas"
+                                 FontFamily="{x:Static controls:EditorFonts.Chrome}"
                                  FontSize="12"
                                  ScrollViewer.HorizontalScrollBarVisibility="Auto"
                                  SelectionChanged="RefList_SelectionChanged">
@@ -1416,12 +1416,12 @@
                                           Background="#252526"
                                           Foreground="#CCCCCC"
                                           BorderBrush="#3A3D46"
-                                          FontFamily="Cascadia Code, Consolas"
+                                          FontFamily="{x:Static controls:EditorFonts.Chrome}"
                                           FontSize="11"
                                           VerticalContentAlignment="Center"
                                           SelectionChanged="TerminalSelector_SelectionChanged"/>
                                 <TextBlock Text="TERMINAL"
-                                           FontFamily="Cascadia Code, Consolas"
+                                           FontFamily="{x:Static controls:EditorFonts.Chrome}"
                                            FontSize="11"
                                            FontWeight="Bold"
                                            Foreground="#888888"
@@ -1469,7 +1469,7 @@
                                 Cursor="Hand"
                                 ToolTip="プレビューを閉じる"/>
                         <TextBlock Text="MARKDOWN PREVIEW"
-                                   FontFamily="Cascadia Code, Consolas"
+                                   FontFamily="{x:Static controls:EditorFonts.Chrome}"
                                    FontSize="11"
                                    FontWeight="Bold"
                                    Foreground="#888888"
@@ -1535,7 +1535,7 @@
                                          CaretBrush="White"
                                          SelectionBrush="#094771"
                                          BorderThickness="0"
-                                         FontFamily="Cascadia Code, Consolas"
+                                         FontFamily="{x:Static controls:EditorFonts.Chrome}"
                                          FontSize="14"
                                          VerticalAlignment="Center"
                                          Padding="0,2"
@@ -1602,7 +1602,7 @@
                     <!-- Hint bar -->
                     <Border Grid.Row="2" Background="#1A1A1A" Padding="12,5" CornerRadius="0,0,4,4">
                         <TextBlock Text="Ctrl+Enter — すべての結果をパネルに表示"
-                                   FontFamily="Cascadia Code, Consolas"
+                                   FontFamily="{x:Static controls:EditorFonts.Chrome}"
                                    FontSize="11"
                                    Foreground="#555766"/>
                     </Border>

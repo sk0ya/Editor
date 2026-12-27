@@ -356,8 +356,9 @@ public partial class EditorCanvas : FrameworkElement
 
     public void UpdateFont(string family, double size)
     {
-        _typeface = new Typeface(family);
-        _italicTypeface = new Typeface(new FontFamily(family), FontStyles.Italic, FontWeights.Normal, FontStretches.Normal);
+        var fontFamily = EditorFonts.Create(family);
+        _typeface = new Typeface(fontFamily, FontStyles.Normal, FontWeights.Normal, FontStretches.Normal);
+        _italicTypeface = new Typeface(fontFamily, FontStyles.Italic, FontWeights.Normal, FontStretches.Normal);
         _fontSize = size;
         _charWidth = 0;
         _charWidthCache.Clear();

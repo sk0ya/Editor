@@ -142,7 +142,7 @@ public partial class VimEditorControl
     {
         if (_dataTipPopup is not null) return;
 
-        var mono = new FontFamily("Cascadia Code, Consolas");
+        var mono = EditorFonts.Chrome;
         _dataTipText = new TextBlock
         {
             FontFamily = mono,

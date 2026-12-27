@@ -51,7 +51,7 @@ internal static class RenameSymbolDialog
         var muted = theme.LineNumberFg;
         var border = theme.IndentGuideBrush;
         var accent = theme.LinkColor;
-        var mono = new FontFamily("Cascadia Code, Consolas");
+        var mono = EditorFonts.Chrome;
 
         // ── Header ──────────────────────────────────────────────────────
         var accentBar = new Border
