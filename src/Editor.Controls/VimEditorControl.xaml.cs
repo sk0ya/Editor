@@ -358,6 +358,7 @@ public partial class VimEditorControl : UserControl, Editor.Controls.Ime.IEditor
     private const uint INPUTTYPE_KEYBOARD = 1;
     private const uint KBDEVENTF_KEYUP    = 0x0002;
     private const uint TF_INVALID_COOKIE = 0xFFFFFFFFu;
+    private const uint TF_POPF_ALL = 0x1;
     private static readonly Guid IID_ITfUIElementMgr = new("EA1EA135-19DF-11D7-A6D2-00065B84435C");
     private static readonly Guid IID_ITfUIElementSink = new("EA1EA136-19DF-11D7-A6D2-00065B84435C");
     private static readonly Guid IID_ITfSource = new("4EA48A35-60AE-446F-8FD6-E6A8D82459F7");
@@ -507,7 +508,7 @@ public partial class VimEditorControl : UserControl, Editor.Controls.Ime.IEditor
     private Editor.Controls.Ime.EditorTextStore? _customTextStore;
     private Editor.Controls.Ime.ITfThreadMgrTs? _tsfStoreThreadMgr;
     private Editor.Controls.Ime.ITfDocumentMgrTs? _tsfStoreDocMgr;
-    private Editor.Controls.Ime.ITfDocumentMgrTs? _tsfStorePrevDocMgr;
+    private IntPtr _tsfStoreWindow;
     private Editor.Controls.Ime.ITfContextTs? _tsfStoreContext;
     private Editor.Controls.Ime.ITfSourceTs? _tsfStoreContextSource;
     private uint _tsfStoreCompositionCookie = TF_INVALID_COOKIE;
@@ -4169,11 +4170,12 @@ public partial class VimEditorControl : UserControl, Editor.Controls.Ime.IEditor
             // Bind our document manager to the window so the IME composes into our store,
             // then focus it explicitly for the current keyboard-focus state.
             _ = threadMgr.AssociateFocus(source.Handle, docMgr, out var prevDocMgr);
+            ReleaseCom(prevDocMgr);
             _ = threadMgr.SetFocus(docMgr);
 
             _tsfStoreThreadMgr = threadMgr;
             _tsfStoreDocMgr = docMgr;
-            _tsfStorePrevDocMgr = prevDocMgr;
+            _tsfStoreWindow = source.Handle;
             _tsfStoreContext = ctx;
             _tsfStoreContextSource = contextSource;
             _tsfStoreCompositionCookie = compositionCookie;
@@ -4238,33 +4240,24 @@ public partial class VimEditorControl : UserControl, Editor.Controls.Ime.IEditor
         }
         catch { }
 
-        try
-        {
-            // Hand the window association back to whoever held it before us — but only if
-            // we are the editor that currently owns keyboard focus. Several editors can
-            // share one window HWND in an embedding host (tabs / splits / a host's other
-            // editor panes); a backgrounded editor being unloaded must NOT overwrite the
-            // *focused* editor's live association with our now-stale previous document
-            // manager (which would silently kill the focused editor's IME input).
-            if (_tsfStoreThreadMgr != null && IsKeyboardFocusWithin
-                && PresentationSource.FromVisual(this) is HwndSource source && source.Handle != IntPtr.Zero)
-                _ = _tsfStoreThreadMgr.AssociateFocus(source.Handle, _tsfStorePrevDocMgr, out _);
-        }
-        catch { }
+        // TSF keeps the window association as a bare pointer: leaving our document manager associated
+        // (or focused) after releasing it makes the next focus change on that window crash inside
+        // textinputframework.dll. So always take it out — regardless of keyboard focus, and by the
+        // window we registered with, since the control is usually detached already when Unloaded fires.
+        try { ClearTextStoreFocus(); } catch { }
 
-        try { _ = _tsfStoreDocMgr?.Pop(0); } catch { }
+        try { _ = _tsfStoreDocMgr?.Pop(TF_POPF_ALL); } catch { }   // 0 fails when only one context is left
         try { InputMethod.SetIsInputMethodEnabled(this, true); } catch { }
 
         _tsfStoreCompositionCookie = TF_INVALID_COOKIE;
 
         var ctx = _tsfStoreContext;
         var src = _tsfStoreContextSource;
-        var prev = _tsfStorePrevDocMgr;
         var docMgr = _tsfStoreDocMgr;
         var threadMgr = _tsfStoreThreadMgr;
         _tsfStoreContext = null;
         _tsfStoreContextSource = null;
-        _tsfStorePrevDocMgr = null;
+        _tsfStoreWindow = IntPtr.Zero;
         _tsfStoreDocMgr = null;
         _tsfStoreThreadMgr = null;
         _customTextStore = null;
@@ -4272,9 +4265,42 @@ public partial class VimEditorControl : UserControl, Editor.Controls.Ime.IEditor
         // src is a QI of ctx (same COM identity → same RCW), so release it only once.
         if (src != null && Marshal.IsComObject(src)) Marshal.ReleaseComObject(src);
         if (ctx != null && !ReferenceEquals(ctx, src) && Marshal.IsComObject(ctx)) Marshal.ReleaseComObject(ctx);
-        if (prev != null && Marshal.IsComObject(prev)) Marshal.ReleaseComObject(prev);
         if (docMgr != null && Marshal.IsComObject(docMgr)) Marshal.ReleaseComObject(docMgr);
         if (threadMgr != null && Marshal.IsComObject(threadMgr)) Marshal.ReleaseComObject(threadMgr);
+    }
+
+    /// <summary>
+    /// Removes our document manager from the window association and the thread focus. Several editors can
+    /// share one window (tabs / splits / a host's other panes), so another editor's association is put
+    /// back untouched. Nobody needs ours handed over: the editor that is in use re-asserts its own store
+    /// (<see cref="AssertImeStoreFocus"/>), and WPF focuses its own document managers explicitly.
+    /// </summary>
+    private void ClearTextStoreFocus()
+    {
+        if (_tsfStoreThreadMgr is not { } threadMgr || _tsfStoreDocMgr is not { } ours) return;
+
+        if (_tsfStoreWindow != IntPtr.Zero
+            && threadMgr.AssociateFocus(_tsfStoreWindow, null, out var associated) >= 0 && associated != null)
+        {
+            if (!ReferenceEquals(associated, ours))
+            {
+                _ = threadMgr.AssociateFocus(_tsfStoreWindow, associated, out var none);
+                ReleaseCom(none);
+            }
+            ReleaseCom(associated);
+        }
+
+        if (threadMgr.GetFocus(out var focused) >= 0 && focused != null)
+        {
+            if (ReferenceEquals(focused, ours))
+                _ = threadMgr.SetFocus(null);
+            ReleaseCom(focused);
+        }
+    }
+
+    private static void ReleaseCom(object? com)
+    {
+        if (com != null && Marshal.IsComObject(com)) Marshal.ReleaseComObject(com);
     }
 
     // ─────────────── IEditorTextStoreHost ───────────────
