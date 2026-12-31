@@ -13,7 +13,7 @@ namespace Editor.Core.Engine.ExCommands;
 /// and its <see cref="ILspWorkspace"/> use. With no host table injected they report that they are
 /// unavailable, rather than writing to a private table nobody reads.</para>
 /// </summary>
-public class LspCommands(ILspServerAdmin? lspServerAdmin, FormatterRegistry formatterRegistry)
+internal class LspCommands(ILspServerAdmin? lspServerAdmin, FormatterRegistry formatterRegistry)
 {
     private const string NoAdmin = "LSP: server configuration is not available in this host";
 

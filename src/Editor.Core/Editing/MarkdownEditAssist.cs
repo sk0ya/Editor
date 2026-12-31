@@ -8,7 +8,7 @@ namespace Editor.Core.Editing;
 /// or clears the marker when the item is empty (exiting the list). On Tab/Shift+Tab it
 /// indents/outdents the current list item — even when it has no text yet.
 /// </summary>
-public sealed class MarkdownEditAssist : EditAssistBase
+internal sealed class MarkdownEditAssist : EditAssistBase
 {
     public override bool AppliesTo(string? filePath)
     {

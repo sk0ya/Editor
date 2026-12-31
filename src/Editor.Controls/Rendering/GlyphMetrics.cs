@@ -11,7 +11,7 @@ namespace Editor.Controls.Rendering;
 /// stateless renderer classes can format text and measure columns without holding a reference
 /// back to EditorCanvas itself. Built fresh once per <c>OnRender</c> call.
 /// </summary>
-public sealed class GlyphMetrics(
+internal sealed class GlyphMetrics(
     Func<string, Brush, FormattedText> formatText,
     Func<string, Brush, double, FormattedText> formatScaledText,
     Func<string, int, double> getVisualX,
@@ -57,7 +57,7 @@ public sealed class GlyphMetrics(
 }
 
 /// <summary>組み終えた短い文字列の絵と大きさ。<see cref="Draw"/> で行の高さの中に縦中央で置く。</summary>
-public sealed class TextLabel(Drawing drawing, double width, double height)
+internal sealed class TextLabel(Drawing drawing, double width, double height)
 {
     public double Width { get; } = width;
     public double Height { get; } = height;

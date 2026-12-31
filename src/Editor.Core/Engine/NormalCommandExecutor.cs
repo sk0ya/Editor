@@ -10,7 +10,7 @@ namespace Editor.Core.Engine;
 /// points it drives (stroke dispatch, mode/cursor/parser access, emit) are taken as
 /// callbacks so it holds no engine state of its own.
 /// </summary>
-public sealed class NormalCommandExecutor(
+internal sealed class NormalCommandExecutor(
     BufferManager bufferManager,
     ExCommandProcessor exProcessor,
     CommandParser commandParser,

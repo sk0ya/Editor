@@ -1,6 +1,6 @@
 namespace Editor.Core.Engine;
 
-public enum CommandState { Incomplete, Complete, Invalid }
+internal enum CommandState { Incomplete, Complete, Invalid }
 
 public enum CommandParseDiagnosticCode
 {
@@ -12,7 +12,7 @@ public sealed record CommandParseDiagnostic(
     string Input,
     string Message);
 
-public sealed record CommandParseResult(
+internal sealed record CommandParseResult(
     CommandState State,
     ParsedCommand? Command,
     CommandGrammarMatch? PendingGrammar,
@@ -27,7 +27,7 @@ public record struct ParsedCommand(
     bool LinewiseForced
 );
 
-public class CommandParser
+internal class CommandParser
 {
     private readonly PendingInputController _pendingInput;
     private readonly CommandGrammar _grammar;

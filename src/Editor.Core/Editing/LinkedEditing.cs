@@ -32,7 +32,7 @@ public sealed record LinkedEditingRanges(IReadOnlyList<LinkedRange> Ranges, stri
 /// <para>キー単位の再生ではなく<b>結果の差分</b>から主範囲の新しい中身を求めるので、
 /// 文字入力・Backspace・Delete・<c>ciw</c> の削除・IME の確定・貼り付けを区別しなくてよい。</para>
 /// </summary>
-public sealed class LinkedEditingSession
+internal sealed class LinkedEditingSession
 {
     private readonly List<LinkedRange> _ranges;
     private readonly Regex? _wordPattern;
@@ -180,4 +180,4 @@ public sealed class LinkedEditingSession
 
 /// <summary>連動の結果としてバッファへ書く行（行番号 → 新しい本文）と、カーソル行で
 /// カーソルより前の範囲が伸び縮みしたぶんのカーソル列の補正。</summary>
-public sealed record LinkedEditingUpdate(IReadOnlyDictionary<int, string> Lines, int CaretShift);
+internal sealed record LinkedEditingUpdate(IReadOnlyDictionary<int, string> Lines, int CaretShift);

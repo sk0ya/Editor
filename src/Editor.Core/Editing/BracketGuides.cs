@@ -28,7 +28,7 @@ public sealed record BracketGuideSyntax(
 /// <paramref name="AnchorLine"/>/<paramref name="AnchorColumn"/> は線を引く桁を測る位置
 /// （タブや全角文字があるので、桁番号ではなく「どの行の何文字目か」で持つ）。
 /// </summary>
-public readonly record struct BracketGuide(
+internal readonly record struct BracketGuide(
     int OpenLine,
     int OpenColumn,
     int CloseLine,
@@ -41,7 +41,7 @@ public readonly record struct BracketGuide(
 /// バッファ全体を 1 度走査して、複数行にまたがる括弧ペアの一覧を作る純粋ロジック。
 /// 走査結果は行配列が変わるまで使い回せる（呼び出し側でキャッシュする前提）。
 /// </summary>
-public static class BracketGuideScanner
+internal static class BracketGuideScanner
 {
     /// <summary>
     /// これを超える文字数のファイルではガイドを作らない。走査は編集のたびに 1 回（行配列が

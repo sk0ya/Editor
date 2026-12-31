@@ -11,7 +11,7 @@ namespace Editor.Core.Engine.ExCommands;
 /// Handles writing, reading and closing: :w (range / &gt;&gt; / !cmd) :wa :up :sav :wq :x :q :qa :wqa :xa
 /// :close :e :ene :r :file.
 /// </summary>
-public class FileOpsCommands(
+internal class FileOpsCommands(
     BufferManager bufferManager,
     VimOptions options,
     RangeResolver? rangeResolver = null,

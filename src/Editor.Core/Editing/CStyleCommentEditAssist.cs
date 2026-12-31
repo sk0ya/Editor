@@ -8,7 +8,7 @@ namespace Editor.Core.Editing;
 /// <c>/* */</c> block comment (opener aligns the continuation with <c> * </c>, and an
 /// existing <c>*</c>-prefixed body line is continued with <c>* </c>).
 /// </summary>
-public sealed class CStyleCommentEditAssist : EditAssistBase
+internal sealed class CStyleCommentEditAssist : EditAssistBase
 {
     private static readonly HashSet<string> LineAndBlockExtensions = new(StringComparer.OrdinalIgnoreCase)
     {

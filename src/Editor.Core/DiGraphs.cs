@@ -3,7 +3,7 @@ namespace Editor.Core;
 /// <summary>
 /// Vim-compatible digraph table. Keys are two-character strings; values are the resulting Unicode string.
 /// </summary>
-public static class DiGraphs
+internal static class DiGraphs
 {
     public static readonly Dictionary<string, string> Table = new(StringComparer.Ordinal)
     {

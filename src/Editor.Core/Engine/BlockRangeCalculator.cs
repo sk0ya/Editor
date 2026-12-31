@@ -3,14 +3,14 @@ using Editor.Core.Models;
 
 namespace Editor.Core.Engine;
 
-public readonly record struct BlockLineRange(int Line, int StartColumn, int EndColumn);
+internal readonly record struct BlockLineRange(int Line, int StartColumn, int EndColumn);
 
 /// <summary>
 /// Pure coordinate arithmetic for Visual Block ($<see cref="VimMode.VisualBlock"/>)
 /// selections: bounds, per-line column ranges, and per-line edit-column maps used by
 /// block insert/append/change/replace. Stateless — mirrors <see cref="MotionEngine"/>.
 /// </summary>
-public static class BlockRangeCalculator
+internal static class BlockRangeCalculator
 {
     public static (int StartLine, int EndLine, int LeftColumn, int RightColumn) GetBounds(Selection selection)
     {

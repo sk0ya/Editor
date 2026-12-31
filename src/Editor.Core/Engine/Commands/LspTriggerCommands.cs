@@ -6,7 +6,7 @@ namespace Editor.Core.Engine.Commands;
 /// Handles the LSP-trigger Normal mode commands (gd/gI/gY/gD/gr/ga/gA/gch/gct) — each just
 /// emits a request event for the host to act on; no engine state is touched.
 /// </summary>
-public class LspTriggerCommands
+internal class LspTriggerCommands
 {
     public bool TryHandle(string cmd, List<VimEvent> events)
     {

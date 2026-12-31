@@ -12,7 +12,7 @@ namespace Editor.Core.Engine;
 /// Takes the current cursor as a callback so <c>echo</c>/<c>echomsg</c> autocmds can
 /// run through <see cref="ExCommandProcessor"/>.
 /// </summary>
-public sealed class AutocmdRunner(
+internal sealed class AutocmdRunner(
     VimConfig config,
     ExCommandProcessor exProcessor,
     Func<CursorPosition> getCursor)

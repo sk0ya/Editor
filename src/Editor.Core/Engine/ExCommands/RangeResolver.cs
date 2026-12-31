@@ -10,7 +10,7 @@ namespace Editor.Core.Engine.ExCommands;
 /// Ex コマンドの範囲（:1,$ / :.,+3 / :'a;/end/ / :/foo/,?bar? / :% …）の読み取りと行番号への解決、
 /// 正規表現の組み立て。範囲を取るコマンド（:s :g :d :normal :m :t :w …）は全部ここを通る。
 /// </summary>
-public class RangeResolver(
+internal class RangeResolver(
     MarkManager markManager,
     Func<TextBuffer>? currentText = null,
     VimOptions? options = null,

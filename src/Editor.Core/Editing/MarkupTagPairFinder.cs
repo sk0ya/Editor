@@ -15,7 +15,7 @@ public enum MarkupDialect { Xml, Html }
 /// 属性値の中の <c>&lt;</c> / <c>&gt;</c> をタグと取り違えない。自己終了タグは対にならない。
 /// 文書全体をなめるのは連動を<b>始める</b>瞬間だけで、打鍵ごとではない。</para>
 /// </summary>
-public static class MarkupTagPairFinder
+internal static class MarkupTagPairFinder
 {
     /// <summary>これより大きい文書ではフォールバックを諦める（打鍵の経路で走るため）。</summary>
     public const int MaxCharacters = 400_000;

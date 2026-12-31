@@ -4,7 +4,7 @@ namespace Editor.Core.Folds.Languages;
 /// Python のフォールド検出。
 /// def / class / if / for / while / with / try などのブロックをインデントで検出する。
 /// </summary>
-public class PythonFoldLanguage : IFoldLanguage
+internal class PythonFoldLanguage : IFoldLanguage
 {
     public string[] Extensions => [".py", ".pyw"];
 

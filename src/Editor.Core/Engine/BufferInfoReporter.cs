@@ -7,7 +7,7 @@ namespace Editor.Core.Engine;
 /// Builds the Ctrl+G / g&lt;C-g&gt; file-info status message (name, modified flag,
 /// line/col, percent through file, word count, byte offset). Stateless.
 /// </summary>
-public static class BufferInfoReporter
+internal static class BufferInfoReporter
 {
     public static string BuildFileInfo(VimBuffer vbuf, CursorPosition cursor, bool brief)
     {

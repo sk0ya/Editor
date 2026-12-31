@@ -10,7 +10,7 @@ namespace Editor.Core.Lsp;
 /// span. The naive "descend only into children of the first match" approach dropped the
 /// inner symbol (e.g. the method) when a server returned a flat <c>SymbolInformation</c> list.
 /// </summary>
-public static class BreadcrumbBuilder
+internal static class BreadcrumbBuilder
 {
     public static IReadOnlyList<BreadcrumbSegment> GetSegments(
         IReadOnlyList<DocumentSymbol> symbols, int line, int col)

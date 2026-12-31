@@ -24,7 +24,7 @@ public readonly record struct JumpLabel(CursorPosition Position, string Text);
 /// 札はキャレットに近い先から、押しやすいキーの順に配る。候補がキーの数より多ければ全部 2 文字の札にする
 /// （1 文字目を打つと候補が絞られる）。同じ行で前の札と重なる位置の飛び先は落とす。
 /// </summary>
-public static class JumpLabels
+internal static class JumpLabels
 {
     /// <summary>札に使うキー（PeasyMotion の既定と同じ並び：ホームポジションから）。</summary>
     public const string DefaultKeys = "asdghklqwertyuiopzxcvbnmfj";

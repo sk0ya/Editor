@@ -3,7 +3,7 @@ using Editor.Core.Registers;
 
 namespace Editor.Controls;
 
-public class WpfClipboardProvider : IClipboardProvider
+internal class WpfClipboardProvider : IClipboardProvider
 {
     public string GetText()
     {

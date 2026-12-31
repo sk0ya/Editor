@@ -8,7 +8,7 @@ namespace Editor.Core.Engine.Ops;
 /// Owns the Visual Block insert/append/change session (I/A/c after Ctrl+V) and the
 /// per-keystroke replay of typed text across every selected line while it's active.
 /// </summary>
-public sealed class BlockInsertOps(
+internal sealed class BlockInsertOps(
     BufferManager bufferManager,
     VimOptions options,
     Action<List<VimEvent>, CursorPosition> emitTextAt)

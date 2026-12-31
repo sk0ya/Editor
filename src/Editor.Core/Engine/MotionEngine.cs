@@ -9,7 +9,7 @@ public enum MotionType { Exclusive, Inclusive, Linewise }
 
 public record struct Motion(CursorPosition Target, MotionType Type, bool LinewiseForced = false);
 
-public class MotionEngine
+internal class MotionEngine
 {
     private readonly TextBuffer _buffer;
     private readonly string? _filePath;

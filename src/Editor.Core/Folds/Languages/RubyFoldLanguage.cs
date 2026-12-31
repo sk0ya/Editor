@@ -4,7 +4,7 @@ namespace Editor.Core.Folds.Languages;
 /// Ruby のフォールド検出。def/class/module/if/unless/while/until/for/case/begin/do
 /// ブロックを end で閉じる（キーワードのネストをスタックで追跡）。
 /// </summary>
-public class RubyFoldLanguage : IFoldLanguage
+internal class RubyFoldLanguage : IFoldLanguage
 {
     public string[] Extensions => [".rb"];
 

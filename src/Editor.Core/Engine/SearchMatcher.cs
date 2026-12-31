@@ -14,14 +14,14 @@ namespace Editor.Core.Engine;
 public readonly record struct SearchMatch(int Line, int Column, int Length);
 
 /// <summary>正規表現にしたパターン。<see cref="SpansLines"/> は \n・\_x を含み、行をまたいで探すもの。</summary>
-public sealed record CompiledSearch(Regex Regex, bool SpansLines);
+internal sealed record CompiledSearch(Regex Regex, bool SpansLines);
 
 /// <summary>
 /// Vim のパターン（magic・\v・\V・\c・\zs・\n・\_s …）で探す。:s や範囲の /pat/ と同じ
 /// <see cref="RangeResolver.TryBuildRegex"/> で正規表現にするので、/ と :s で同じものに当たる。
 /// ふだんは 1 行ずつ探し、\n や \_x を含むパターンだけバッファ全体（版ごとに持つ連結文字列）で探す。
 /// </summary>
-public static class SearchMatcher
+internal static class SearchMatcher
 {
     private static string _cachedKey = "";
     private static CompiledSearch? _cached;

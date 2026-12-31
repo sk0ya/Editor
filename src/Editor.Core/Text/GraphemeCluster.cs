@@ -9,7 +9,7 @@ namespace Editor.Core.Text;
 /// regional-indicator flag pairs, combining marks). Backed by <see cref="StringInfo"/>,
 /// which implements full Unicode grapheme-cluster segmentation.
 /// </summary>
-public static class GraphemeCluster
+internal static class GraphemeCluster
 {
     /// <summary>UTF-16 unit length of the cluster starting at <paramref name="index"/>.</summary>
     public static int LengthAt(string text, int index)

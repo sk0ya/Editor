@@ -8,7 +8,7 @@ namespace Editor.Core.Engine;
 /// the configured maps. Stateless — <see cref="VimEngine"/> owns the pending-input
 /// buffers and drives these through <see cref="KeyInputPipeline"/>.
 /// </summary>
-public static class KeyMappingResolver
+internal static class KeyMappingResolver
 {
     public readonly record struct MapMatch(
         bool HasExactMatch,

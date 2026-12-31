@@ -9,7 +9,7 @@ namespace Editor.Core.Editing;
 /// <para>結果は行ごとの「桁:深さ」の短い文字列。上の行の編集で深さが変わった行だけ値が変わるので、描く側は値の比較で
 /// 作り置きの絵を使い回せる（参照で比べると、打鍵のたびに見えている全行を描き直すことになる）。</para>
 /// </summary>
-public static class BracketColorScanner
+internal static class BracketColorScanner
 {
     /// <summary>行ごとの色分け（その行に色を付ける括弧が無ければ null）。大きすぎるファイルでは全部 null。</summary>
     public static string?[] Build(string[] lines, BracketGuideSyntax? syntax = null)

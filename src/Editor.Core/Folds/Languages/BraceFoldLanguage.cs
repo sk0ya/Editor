@@ -5,7 +5,7 @@ namespace Editor.Core.Folds.Languages;
 /// C#、JS/TS、Rust、Go、Java、C/C++ など共通ロジック。
 /// C# のみ #region / #endregion も検出する。
 /// </summary>
-public class BraceFoldLanguage : IFoldLanguage
+internal class BraceFoldLanguage : IFoldLanguage
 {
     public string[] Extensions =>
     [

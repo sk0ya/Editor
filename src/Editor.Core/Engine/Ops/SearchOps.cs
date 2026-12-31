@@ -14,7 +14,7 @@ namespace Editor.Core.Engine.Ops;
 /// <see cref="Pattern"/>/<see cref="Forward"/>/<see cref="PreSearchCursor"/> directly
 /// (or go through <see cref="SetFromCommandLine"/>).
 /// </summary>
-public sealed class SearchOps(
+internal sealed class SearchOps(
     BufferManager bufferManager,
     MarkManager markManager,
     VimOptions options,

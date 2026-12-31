@@ -1,7 +1,7 @@
 namespace Editor.Core.Editing;
 
 /// <summary>スクロールバーへ射影する差分の印1つ：表示行 <see cref="StartRow"/> から <see cref="RowCount"/> 行ぶんの変更。</summary>
-public readonly record struct DiffOverviewMark(int StartRow, int RowCount, DiffDecorationKind Kind);
+internal readonly record struct DiffOverviewMark(int StartRow, int RowCount, DiffDecorationKind Kind);
 
 /// <summary>
 /// 差分の変更位置をスクロールバーへ写すための純粋計算（VS Code の overview ruler の差分版）。
@@ -13,7 +13,7 @@ public readonly record struct DiffOverviewMark(int StartRow, int RowCount, DiffD
 /// 挿して高さを揃えているので、表示行で測れば左右のスクロールバーの印が同じ高さに並ぶ（バッファ行で測ると、
 /// 空き行の多い側ほど印がずれる）。スクロールのサムも表示行で動いているので、印とサムの位置も一致する。</para>
 /// </summary>
-public static class DiffOverviewMarks
+internal static class DiffOverviewMarks
 {
     /// <summary>
     /// 表示行ごとの種別（変更の無い行・空き行は null）から、同じ種別が続く表示行をまとめた印を作る。

@@ -8,7 +8,7 @@ namespace Editor.Core.Editing;
 /// the cursor, leaving the caret between the two tags. Self-closing tags (<c>/&gt;</c>),
 /// closing tags, comments and void elements (<c>br</c>, <c>img</c>, …) are left alone.
 /// </summary>
-public sealed class HtmlTagEditAssist : EditAssistBase
+internal sealed class HtmlTagEditAssist : EditAssistBase
 {
     private static readonly HashSet<string> Extensions = new(StringComparer.OrdinalIgnoreCase)
     {

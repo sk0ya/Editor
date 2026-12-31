@@ -11,7 +11,7 @@ namespace Editor.Core.Engine.ExCommands;
 /// 行を相手にする Ex コマンド：:d :y :pu :j :&gt; :&lt; :p :# :nu :l :k :mark :m :t :co :=。
 /// どれも [range] と（Vim と同じく）末尾の [count] を取る。
 /// </summary>
-public class LineEditCommands(
+internal class LineEditCommands(
     BufferManager bufferManager,
     VimOptions options,
     MarkManager markManager,

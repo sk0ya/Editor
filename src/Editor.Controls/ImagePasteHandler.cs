@@ -13,7 +13,7 @@ namespace Editor.Controls;
 /// <see cref="TryBuildMarkdownLink"/> saves the image next to the document and returns the
 /// <c>![alt](path)</c> text to insert; otherwise it returns null and the normal paste proceeds.
 /// </summary>
-public sealed class ImagePasteHandler
+internal sealed class ImagePasteHandler
 {
     private static readonly string[] MarkdownExtensions = [".md", ".markdown"];
 

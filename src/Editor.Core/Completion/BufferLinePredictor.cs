@@ -12,7 +12,7 @@ namespace Editor.Core.Completion;
 /// 今の意図に近いという理由のほかに、打鍵のたびに走っても全行を舐めないための形でもある
 /// （割り当ても、採用した 1 件を切り出すときの 1 回だけ）。</para>
 /// </summary>
-public static class BufferLinePredictor
+internal static class BufferLinePredictor
 {
     /// <summary>これより短い手掛かりでは予想しない。1〜2 文字ではどの行にも当たってしまう。</summary>
     public const int MinPrefixLength = 3;

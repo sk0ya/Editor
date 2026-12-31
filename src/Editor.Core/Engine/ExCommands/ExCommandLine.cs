@@ -4,7 +4,7 @@ using System.Text.RegularExpressions;
 namespace Editor.Core.Engine.ExCommands;
 
 /// <summary>Command modifiers in front of an Ex command (:silent :noautocmd :keepjumps :vertical …).</summary>
-public sealed record ExModifiers(
+internal sealed record ExModifiers(
     bool Silent = false,
     bool SilentErrors = false,
     bool NoAutocmd = false,
@@ -19,7 +19,7 @@ public sealed record ExModifiers(
 /// Ex のコマンド行を切り分ける：| での区切り（Vim と同じく :g :normal :! :map などは | まで食う）と、
 /// 先頭の修飾子。
 /// </summary>
-public static class ExCommandLine
+internal static class ExCommandLine
 {
     // | を引数として最後まで取るコマンド（Vim の :help :bar の一覧のうち、このエディタにあるもの）
     private static readonly Regex TakesBar = new(

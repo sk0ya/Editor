@@ -4,7 +4,7 @@ namespace Editor.Core.Folds;
 /// Language-agnostic indentation-based fold detection (foldmethod=indent).
 /// Consecutive lines with greater indentation than the first line form a fold region.
 /// </summary>
-public static class IndentFoldDetector
+internal static class IndentFoldDetector
 {
     public static IReadOnlyList<(int StartLine, int EndLine)> Detect(string[] lines, int tabStop = 4)
     {

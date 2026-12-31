@@ -10,7 +10,7 @@ namespace Editor.Core.Engine.Commands;
 /// cursors and fold-jump cursors through two different existing code paths
 /// (direct clamp-to-visible vs. the normal MoveCursor bounds-clamp).
 /// </summary>
-public class FoldCommands(BufferManager bufferManager)
+internal class FoldCommands(BufferManager bufferManager)
 {
     public readonly record struct Result(CursorPosition? DirectCursor, CursorPosition? MoveCursor, bool? FoldDisabled);
 

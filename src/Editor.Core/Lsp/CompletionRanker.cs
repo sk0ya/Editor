@@ -1,7 +1,7 @@
 namespace Editor.Core.Lsp;
 
 /// <summary>LSP候補をユーザー入力との一致品質で安定再ランキングする純ロジック。</summary>
-public static class CompletionRanker
+internal static class CompletionRanker
 {
     public static IReadOnlyList<LspCompletionItem> Rank(IEnumerable<LspCompletionItem> items, string prefix) =>
         items.Select((item, serverIndex) => new

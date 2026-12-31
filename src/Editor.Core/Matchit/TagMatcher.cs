@@ -10,7 +10,7 @@ namespace Editor.Core.Matchit;
 /// closing tag (respecting nesting of same-named tags) and vice versa. Self-closing tags
 /// and tags inside `&lt;!-- --&gt;` comments are never match targets.
 /// </summary>
-public static class TagMatcher
+internal static class TagMatcher
 {
     // Mirrors XmlFoldLanguage's extension list.
     private static readonly string[] _extensions = [".xml", ".xaml", ".html", ".htm", ".svg"];

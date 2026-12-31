@@ -10,7 +10,7 @@ namespace Editor.Core.Engine.Ops;
 /// the in-progress cycle (candidates/index/prefix/applied-length) and applies the
 /// selected candidate to the buffer.
 /// </summary>
-public sealed class KeywordCompletionOps(
+internal sealed class KeywordCompletionOps(
     BufferManager bufferManager,
     Action<List<VimEvent>, CursorPosition> emitTextAt,
     Action<List<VimEvent>, string> emitStatus)

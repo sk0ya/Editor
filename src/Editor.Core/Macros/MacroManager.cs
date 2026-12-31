@@ -9,7 +9,7 @@ public record struct VimKeyStroke(string Key, bool Ctrl, bool Shift, bool Alt)
     }
 }
 
-public class MacroManager
+internal class MacroManager
 {
     private readonly Dictionary<char, List<VimKeyStroke>> _macros = [];
     private char _recordingRegister = '\0';

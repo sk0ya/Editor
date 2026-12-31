@@ -80,7 +80,7 @@ public interface IEditAssist
 }
 
 /// <summary>Convenience base that declines every hook; override only what you need.</summary>
-public abstract class EditAssistBase : IEditAssist
+internal abstract class EditAssistBase : IEditAssist
 {
     public abstract bool AppliesTo(string? filePath);
     public virtual EditResult OnEnter(EditContext ctx) => EditResult.NotHandled;

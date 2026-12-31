@@ -11,7 +11,7 @@ namespace Editor.Controls;
 /// the control owns an instance and delegates key handling to it, keeping ProcessKey's
 /// dispatch flow unchanged.
 /// </summary>
-public sealed class MultiCursorManager(VimEngine engine, EditorCanvas canvas, Action<string> updateStatus, Action refreshAll)
+internal sealed class MultiCursorManager(VimEngine engine, EditorCanvas canvas, Action<string> updateStatus, Action refreshAll)
 {
     private readonly List<(int Line, int Col)> _extraCursors = [];
     private bool _multiCursorMode;

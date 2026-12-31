@@ -18,7 +18,7 @@ namespace Editor.Core.Text;
 /// <see cref="HoverMarkdown.PlainText"/> とは別物：あちらは Markdown から直接で診断を知らない。
 /// こちらは<b>いま出ているポップアップ</b>——診断を含む——の写しを作る。</para>
 /// </summary>
-public static class HoverCopyText
+internal static class HoverCopyText
 {
     /// <summary>いま出ているポップアップの中身を素のテキストに。空なら空文字。</summary>
     /// <param name="explanations">診断への補記。<paramref name="diagnostics"/> と同じ並びで、

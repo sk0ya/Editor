@@ -32,7 +32,7 @@ public abstract record PendingInputState
 }
 
 /// <summary>Owns pending-input transitions and cancellation.</summary>
-public sealed class PendingInputController
+internal sealed class PendingInputController
 {
     public PendingInputState Current { get; private set; } = new PendingInputState.None();
 

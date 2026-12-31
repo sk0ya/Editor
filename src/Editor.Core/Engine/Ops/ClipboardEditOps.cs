@@ -13,7 +13,7 @@ namespace Editor.Core.Engine.Ops;
 /// it in/gets the new value back, the same way <see cref="Commands.FoldCommands"/>
 /// returns a cursor for the caller to apply.
 /// </summary>
-public sealed class ClipboardEditOps(
+internal sealed class ClipboardEditOps(
     BufferManager bufferManager,
     RegisterManager registerManager,
     Action snapshot,

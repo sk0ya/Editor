@@ -8,7 +8,7 @@ namespace Editor.Core.Engine;
 /// :! / :[range]! / :r !cmd / :w !cmd の外部コマンドを、UI スレッドもスレッドプールも使わずに走らせる
 /// （標準入出力はそれぞれ専用のスレッドで読み書きする：子の寿命のあいだプールのワーカーを塞がないため）。
 /// </summary>
-public static class ShellCommandRunner
+internal static class ShellCommandRunner
 {
     public static Task<(string Output, string? Error)> RunAsync(ShellCommandRequest request, TimeSpan timeout)
     {

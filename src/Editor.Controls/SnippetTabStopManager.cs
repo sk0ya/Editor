@@ -11,7 +11,7 @@ namespace Editor.Controls;
 /// (key replay, selection-range reset, event processing, canvas refresh) it needs to reuse the
 /// control's existing insertion/cursor machinery instead of duplicating it.
 /// </summary>
-public sealed class SnippetTabStopManager(
+internal sealed class SnippetTabStopManager(
     VimEngine engine,
     Action<string, bool, bool, bool> processKey,
     Action clearSelectionRangeState,

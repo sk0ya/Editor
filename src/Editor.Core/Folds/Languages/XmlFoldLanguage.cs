@@ -7,7 +7,7 @@ namespace Editor.Core.Folds.Languages;
 /// 開きタグ &lt;Tag&gt; と閉じタグ &lt;/Tag&gt; を対応させてフォールド領域を作る。
 /// 自己閉じタグ &lt;Tag /&gt; はフォールドを生成しない。
 /// </summary>
-public partial class XmlFoldLanguage : IFoldLanguage
+internal partial class XmlFoldLanguage : IFoldLanguage
 {
     public string[] Extensions => [".xml", ".xaml", ".html", ".htm", ".svg", ".csproj", ".props", ".targets"];
 

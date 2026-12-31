@@ -1,6 +1,6 @@
 namespace Editor.Core.Extensibility;
 
-public enum CommandLayer
+internal enum CommandLayer
 {
     BuiltIn = 0,
     Extension = 100,
@@ -12,7 +12,7 @@ public sealed record CommandTableDiagnostic(
     string Message,
     bool IsUnreachable);
 
-public sealed record CommandTableEntry<TKey, TContext, TResult>(
+internal sealed record CommandTableEntry<TKey, TContext, TResult>(
     long RegistrationId,
     string Id,
     CommandLayer Layer,
@@ -24,14 +24,14 @@ public sealed record CommandTableEntry<TKey, TContext, TResult>(
     public bool IsExact => Pattern is null;
 }
 
-public sealed record CommandTableSnapshot<TKey, TContext, TResult>(
+internal sealed record CommandTableSnapshot<TKey, TContext, TResult>(
     IReadOnlyList<CommandTableEntry<TKey, TContext, TResult>> Entries,
     IReadOnlyList<CommandTableDiagnostic> Diagnostics);
 
 /// <summary>
 /// Layered exact/pattern command resolver with immutable read snapshots.
 /// </summary>
-public sealed class CommandTable<TKey, TContext, TResult>
+internal sealed class CommandTable<TKey, TContext, TResult>
     where TKey : notnull
 {
     private readonly object _gate = new();

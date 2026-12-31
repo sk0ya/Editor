@@ -15,7 +15,7 @@ namespace Editor.Core.Lsp;
 /// 1件も返らない（実測: <c>range=30,27-31,0</c> で 0 件、行頭からに直すと候補が出る）。
 /// リファクタリングが「出ない」ときに最初に疑う場所（Loomo 設計書 §32.4.1）。</para>
 /// </summary>
-public static class EditorSelectionRange
+internal static class EditorSelectionRange
 {
     /// <param name="lineLength">行番号（0始まり）→ その行の長さ。範囲外は 0 を返してよい。</param>
     /// <returns>選択が空なら null。</returns>

@@ -2,17 +2,17 @@ using Editor.Core.Models;
 
 namespace Editor.Core.Engine;
 
-public readonly record struct ModeKeyInput(
+internal readonly record struct ModeKeyInput(
     string Key,
     bool Ctrl = false,
     bool Shift = false,
     bool Alt = false);
 
-public sealed record ModeTransition(
+internal sealed record ModeTransition(
     VimMode Target,
     bool SuppressInsertAutocmd = false);
 
-public sealed record ModeControllerResult(ModeTransition? Transition = null)
+internal sealed record ModeControllerResult(ModeTransition? Transition = null)
 {
     public static ModeControllerResult Handled { get; } = new();
     public static ModeControllerResult TransitionTo(
@@ -21,13 +21,13 @@ public sealed record ModeControllerResult(ModeTransition? Transition = null)
         new(new ModeTransition(target, suppressInsertAutocmd));
 }
 
-public interface IModeController
+internal interface IModeController
 {
     IReadOnlySet<VimMode> Modes { get; }
     ModeControllerResult Handle(ModeKeyInput input, List<VimEvent> events);
 }
 
-public abstract class ModeControllerBase(
+internal abstract class ModeControllerBase(
     IEnumerable<VimMode> modes,
     Func<ModeKeyInput, List<VimEvent>, ModeControllerResult> handler) : IModeController
 {
@@ -37,31 +37,31 @@ public abstract class ModeControllerBase(
         handler(input, events);
 }
 
-public sealed class NormalModeController(
+internal sealed class NormalModeController(
     Func<ModeKeyInput, List<VimEvent>, ModeControllerResult> handler)
     : ModeControllerBase([VimMode.Normal], handler);
 
-public sealed class InsertModeController(
+internal sealed class InsertModeController(
     Func<ModeKeyInput, List<VimEvent>, ModeControllerResult> handler)
     : ModeControllerBase([VimMode.Insert], handler);
 
-public sealed class ReplaceModeController(
+internal sealed class ReplaceModeController(
     Func<ModeKeyInput, List<VimEvent>, ModeControllerResult> handler)
     : ModeControllerBase([VimMode.Replace], handler);
 
-public sealed class VisualModeController(
+internal sealed class VisualModeController(
     Func<ModeKeyInput, List<VimEvent>, ModeControllerResult> handler)
     : ModeControllerBase(
         [VimMode.Visual, VimMode.VisualLine, VimMode.VisualBlock],
         handler);
 
-public sealed class CommandLineController(
+internal sealed class CommandLineController(
     Func<ModeKeyInput, List<VimEvent>, ModeControllerResult> handler)
     : ModeControllerBase(
         [VimMode.Command, VimMode.SearchForward, VimMode.SearchBackward],
         handler);
 
-public sealed class PlainEditController(
+internal sealed class PlainEditController(
     Func<ModeKeyInput, List<VimEvent>, ModeControllerResult> handler)
     : ModeControllerBase([], handler);
 
@@ -69,7 +69,7 @@ public sealed class PlainEditController(
 /// Routes input to one independent mode controller and owns requested transitions.
 /// Controllers never reference one another.
 /// </summary>
-public sealed class ModeCoordinator
+internal sealed class ModeCoordinator
 {
     private readonly Dictionary<VimMode, IModeController> _controllers;
     private readonly PlainEditController _plain;

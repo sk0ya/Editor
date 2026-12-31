@@ -10,7 +10,7 @@ namespace Editor.Core.Formatting;
 /// Every method splits on '\n' only, leaving any '\r' at the end of each line, so a CRLF document
 /// round-trips through extract/replace unchanged.
 /// </remarks>
-public static class LineRangeText
+internal static class LineRangeText
 {
     /// <summary>Order and clamp a 0-based inclusive line range to the lines <paramref name="text"/> actually has.</summary>
     public static (int Start, int End) Clamp(string text, int start, int end)

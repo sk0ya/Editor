@@ -26,7 +26,7 @@ public enum SaveLineState
 /// every line in between as modified. Only an edit distance beyond <see cref="MaxEditDistance"/>
 /// falls back to the coarse line-by-line marking.
 /// </summary>
-public static class SaveDiff
+internal static class SaveDiff
 {
     /// <summary>Largest edit distance (inserted + deleted lines in the changed middle) aligned exactly.
     /// The trace kept for the backtrack is O(D²) ints (~4 MB at this cap).</summary>

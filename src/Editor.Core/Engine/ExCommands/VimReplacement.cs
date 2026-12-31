@@ -9,7 +9,7 @@ namespace Editor.Core.Engine.ExCommands;
 /// \u \l は次の 1 文字、\U \L は \E / \e まで大文字・小文字。\= で始まれば式として評価する。
 /// .NET の $ 置換は使わない（$ は文字そのもの）。
 /// </summary>
-public sealed class VimReplacement
+internal sealed class VimReplacement
 {
     private abstract record Part;
     private sealed record Literal(string Text) : Part;

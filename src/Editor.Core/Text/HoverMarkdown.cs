@@ -1,7 +1,7 @@
 namespace Editor.Core.Text;
 
 /// <summary>hover 本文のブロック種別。</summary>
-public enum HoverBlockKind
+internal enum HoverBlockKind
 {
     /// <summary>本文（段落・見出し・箇条書き）。<see cref="HoverBlock.Spans"/> に装飾つきで入る。</summary>
     Text,
@@ -12,7 +12,7 @@ public enum HoverBlockKind
 }
 
 /// <summary>本文中の装飾。</summary>
-public enum HoverSpanStyle
+internal enum HoverSpanStyle
 {
     Normal,
     Bold,
@@ -24,10 +24,10 @@ public enum HoverSpanStyle
 }
 
 /// <summary>本文の一区切り。</summary>
-public readonly record struct HoverSpan(string Text, HoverSpanStyle Style);
+internal readonly record struct HoverSpan(string Text, HoverSpanStyle Style);
 
 /// <summary>hover 本文のブロック 1 つ。</summary>
-public sealed record HoverBlock(
+internal sealed record HoverBlock(
     HoverBlockKind Kind,
     IReadOnlyList<HoverSpan> Spans,
     string Code = "",
@@ -44,7 +44,7 @@ public sealed record HoverBlock(
 /// <para><b>斜体はアスタリスクだけ</b>を見る。<c>_</c> 版まで拾うと <c>_value</c> や
 /// <c>MAX_LEN</c> のような識別子が斜体化して<b>文字が消える</b>ため、識別子を守る側に倒している。</para>
 /// </summary>
-public static class HoverMarkdown
+internal static class HoverMarkdown
 {
     /// <summary>Markdown をブロック列へ。中身が無ければ空。</summary>
     public static IReadOnlyList<HoverBlock> Parse(string? markdown)

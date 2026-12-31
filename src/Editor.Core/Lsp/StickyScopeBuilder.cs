@@ -8,7 +8,7 @@ namespace Editor.Core.Lsp;
 /// 上限を超えたら内側を残す——いま居るメソッドの名前がいちばん知りたいものなので。</para>
 /// <para>名前空間・パッケージ・ファイルは出さない：ファイルのほぼ全体を覆うので、いつも 1 行を使ってしまう。</para>
 /// </summary>
-public static class StickyScopeBuilder
+internal static class StickyScopeBuilder
 {
     /// <summary>見出しにする行（バッファの行番号）を上から順に返す。</summary>
     /// <param name="symbols">文書のシンボル（木でも平らな一覧でもよい）。</param>

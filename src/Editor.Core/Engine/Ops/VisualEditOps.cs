@@ -12,7 +12,7 @@ namespace Editor.Core.Engine.Ops;
 /// <see cref="VimEngine"/> re-entry points (cursor commit, snapshot, emit, exit
 /// Visual mode) are taken as callbacks, and Visual-mode state is read through getters.
 /// </summary>
-public sealed class VisualEditOps(
+internal sealed class VisualEditOps(
     BufferManager bufferManager,
     RegisterManager registerManager,
     ClipboardEditOps clipboardOps,

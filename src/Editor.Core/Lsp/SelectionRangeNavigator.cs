@@ -2,7 +2,7 @@ using Editor.Core.Models;
 
 namespace Editor.Core.Lsp;
 
-public static class SelectionRangeNavigator
+internal static class SelectionRangeNavigator
 {
     public static IReadOnlyList<LspRange> Flatten(LspSelectionRange? selectionRange)
     {

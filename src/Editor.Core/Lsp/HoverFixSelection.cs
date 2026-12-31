@@ -12,7 +12,7 @@ namespace Editor.Core.Lsp;
 /// <para>ポップアップでは既定で<b>電球だけ</b>を出し、押されたときにこの一覧を開く（読みに来ただけの人の
 /// 目の前に候補を積み上げない）。それでも多いときは頭から数件だけ出す——全件は Alt+Enter が持っている。</para>
 /// </summary>
-public static class HoverFixSelection
+internal static class HoverFixSelection
 {
     /// <summary>ポップアップに並べる上限。これを超えた分は件数だけ知らせる。</summary>
     public const int MaxFixes = 8;

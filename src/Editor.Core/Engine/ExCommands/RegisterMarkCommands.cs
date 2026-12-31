@@ -6,7 +6,7 @@ using Editor.Core.Registers;
 namespace Editor.Core.Engine.ExCommands;
 
 /// <summary>Handles :yank, :put, :registers, :marks, and :delmarks.</summary>
-public class RegisterMarkCommands(
+internal class RegisterMarkCommands(
     BufferManager bufferManager,
     MarkManager markManager,
     RegisterManager? registerManager,

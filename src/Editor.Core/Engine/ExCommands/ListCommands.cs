@@ -7,7 +7,7 @@ namespace Editor.Core.Engine.ExCommands;
 /// quickfix / location list の、次・前・N 番目以外の操作：:cfirst :clast :crewind :cnfile :cpfile :colder :cnewer
 /// :cdo :cfdo と l 版（:lfirst … :ldo :lfdo）、:lvimgrep / :lgrep。一覧はホストが持つのでイベントで頼む。
 /// </summary>
-public static class ListCommands
+internal static class ListCommands
 {
     private static readonly Regex Verb = new(
         @"^(?<l>[cl])(?<verb>first|fir|rewind|r|last|la|nfile|nf|Nfile|NF|pfile|pf|older|ol|newer|new|do|fdo)(?<bang>!)?(?=$|\s|\d)",

@@ -91,7 +91,7 @@ public static class LspWorkspaceDiagnosticAggregator
         documents.Sum(d => d.Diagnostics.Count(x => x.Severity == severity));
 }
 
-public static class LspCapabilityParser
+internal static class LspCapabilityParser
 {
     public static bool SupportsDocumentDiagnostics(JsonElement capabilities)
     {
@@ -397,7 +397,7 @@ public record LspCodeLens(
         : Command.Title!;
 }
 
-public static class LspCodeLensParser
+internal static class LspCodeLensParser
 {
     public static IReadOnlyList<LspCodeLens> Parse(JsonElement result)
     {
@@ -544,7 +544,7 @@ public record DocumentHighlight(LspRange Range, DocumentHighlightKind Kind);
 public record LspDocumentLink(LspRange Range, string Target, string? Tooltip = null);
 
 /// <summary>documentLink 応答を安全に読み取る。壊れた要素は捨て、正常なリンクは残す。</summary>
-public static class LspDocumentLinkParser
+internal static class LspDocumentLinkParser
 {
     public static IReadOnlyList<LspDocumentLink> Parse(JsonElement result)
     {
@@ -611,14 +611,14 @@ public record LspSymbolInformation(
 
 // One clickable element of the breadcrumb bar: a symbol along the path from the
 // document root to the cursor, plus the position to jump to when clicked.
-public record BreadcrumbSegment(string Name, SymbolKind Kind, int Line, int Column);
+internal record BreadcrumbSegment(string Name, SymbolKind Kind, int Line, int Column);
 
 /// <summary>
 /// <c>textDocument/linkedEditingRange</c> の応答 <c>{ ranges: Range[], wordPattern?: string }</c> を読む。
 /// null 応答は「範囲が無い」（<see cref="Editing.LinkedEditingRanges.None"/>）。複数行にまたがる範囲は
 /// 連動の対象にしない（タグ名は1行に収まる）。
 /// </summary>
-public static class LspLinkedEditingRangesParser
+internal static class LspLinkedEditingRangesParser
 {
     public static Editing.LinkedEditingRanges Parse(JsonElement result)
     {

@@ -5,7 +5,7 @@ namespace Editor.Core.Folds.Languages;
 /// { } オブジェクトと [ ] 配列の両方を対応させる。
 /// JSONC の // および /* */ コメントもスキップする。
 /// </summary>
-public class JsonFoldLanguage : IFoldLanguage
+internal class JsonFoldLanguage : IFoldLanguage
 {
     public string[] Extensions => [".json", ".jsonc"];
 

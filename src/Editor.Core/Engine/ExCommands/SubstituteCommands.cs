@@ -10,7 +10,7 @@ namespace Editor.Core.Engine.ExCommands;
 /// Search-history read/write is delegated back to the owning ExCommandProcessor since it's
 /// shared with other commands (e.g. the incremental substitute preview).
 /// </summary>
-public class SubstituteCommands(
+internal class SubstituteCommands(
     BufferManager bufferManager,
     VimOptions options,
     RangeResolver rangeResolver,

@@ -6,7 +6,7 @@ namespace Editor.Core.Folds;
 /// LSP が foldingRange をサポートしていない場合のフォールバック。
 /// ファイル拡張子に対応する <see cref="IFoldLanguage"/> にディスパッチする。
 /// </summary>
-public static class SyntaxFoldDetector
+internal static class SyntaxFoldDetector
 {
     private static readonly IFoldLanguage[] _languages =
     [

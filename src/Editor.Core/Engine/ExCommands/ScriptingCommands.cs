@@ -11,7 +11,7 @@ namespace Editor.Core.Engine.ExCommands;
 /// evaluated here; :execute and per-line function-body execution recurse back into
 /// the owning ExCommandProcessor via the <paramref name="execute"/>/<paramref name="executeNoHistory"/> delegates.
 /// </summary>
-public class ScriptingCommands(
+internal class ScriptingCommands(
     BufferManager bufferManager,
     Dictionary<string, string> variables,
     Dictionary<string, VimFunctionDefinition> functions,

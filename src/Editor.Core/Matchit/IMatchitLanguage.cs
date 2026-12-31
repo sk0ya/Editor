@@ -5,7 +5,7 @@ namespace Editor.Core.Matchit;
 /// belonging to one of these chains jumps to the sibling keyword occupying the
 /// matching position in the same construct (e.g. `if`/`elseif`/`else`/`end`).
 /// </summary>
-public interface IMatchitLanguage
+internal interface IMatchitLanguage
 {
     string[] Extensions { get; }
 

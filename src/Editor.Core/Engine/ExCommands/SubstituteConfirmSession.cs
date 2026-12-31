@@ -8,7 +8,7 @@ namespace Editor.Core.Engine.ExCommands;
 /// :s///c の「置き換えますか (y/n/a/q/l)」を一致ごとに進める。エンジンは <see cref="Current"/> にカーソルを
 /// 置いて問い、答えに応じて <see cref="ReplaceCurrent"/> / <see cref="MoveNext"/> を呼ぶ。
 /// </summary>
-public sealed class SubstituteConfirmSession
+internal sealed class SubstituteConfirmSession
 {
     private readonly TextBuffer _buffer;
     private readonly Regex _regex;

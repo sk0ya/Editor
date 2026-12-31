@@ -6,7 +6,7 @@ using Editor.Core.Text;
 
 namespace Editor.Core.Engine.Ops;
 
-public enum CaseConversion { Lower, Upper, Toggle }
+internal enum CaseConversion { Lower, Upper, Toggle }
 
 /// <summary>
 /// Text-transforming operators that don't touch registers: join, case conversion,
@@ -15,7 +15,7 @@ public enum CaseConversion { Lower, Upper, Toggle }
 /// callbacks it needs (undo snapshot, event emission, cursor motion), and passes
 /// <c>_cursor</c> in/out rather than owning it.
 /// </summary>
-public sealed class TextTransformOps(
+internal sealed class TextTransformOps(
     BufferManager bufferManager,
     SyntaxEngine syntaxEngine,
     VimOptions options,

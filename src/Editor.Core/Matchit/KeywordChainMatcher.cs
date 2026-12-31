@@ -13,7 +13,7 @@ namespace Editor.Core.Matchit;
 /// generic opener(++)/closer(--) counter over the whole group lands on the right partner
 /// regardless of which specific construct opened it.
 /// </summary>
-public static class KeywordChainMatcher
+internal static class KeywordChainMatcher
 {
     public static Motion? Match(TextBuffer buffer, IMatchitLanguage language, CursorPosition cursor)
     {

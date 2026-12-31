@@ -2,7 +2,7 @@ namespace Editor.Core.Matchit.Languages;
 
 /// <summary>Lua keyword-chain matching: if/then/elseif/else/end, for/do/end, while/do/end,
 /// function/end, repeat/until.</summary>
-public class LuaMatchitLanguage : IMatchitLanguage
+internal class LuaMatchitLanguage : IMatchitLanguage
 {
     public string[] Extensions => [".lua"];
 

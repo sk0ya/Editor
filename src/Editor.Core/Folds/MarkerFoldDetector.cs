@@ -5,7 +5,7 @@ namespace Editor.Core.Folds;
 /// Scans for {{{ / }}} markers (optionally followed by a level number like {{{1).
 /// Nested markers are matched in LIFO order.
 /// </summary>
-public static class MarkerFoldDetector
+internal static class MarkerFoldDetector
 {
     private const string OpenMarker  = "{{{";
     private const string CloseMarker = "}}}";

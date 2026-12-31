@@ -7,7 +7,7 @@ namespace Editor.Core.Engine;
 /// (whole line) completion candidates. Stateless — takes the collaborators it
 /// needs per call, mirroring <see cref="MotionEngine"/>.
 /// </summary>
-public static class CompletionCollector
+internal static class CompletionCollector
 {
     public static string[] CollectBufferKeywords(BufferManager bufferManager, string prefix)
     {

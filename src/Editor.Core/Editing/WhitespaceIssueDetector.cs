@@ -14,7 +14,7 @@ public readonly record struct WhitespaceIssue(int Start, int End, WhitespaceIssu
 /// Scans buffer lines for full-width (ideographic, U+3000) spaces and trailing whitespace.
 /// Pure .NET, no WPF — the result is handed to the renderer for highlighting.
 /// </summary>
-public static class WhitespaceIssueDetector
+internal static class WhitespaceIssueDetector
 {
     private const char IdeographicSpace = '　';
 

@@ -19,4 +19,11 @@
     <PackageReference Include="System.Text.Encoding.CodePages" Version="9.0.0" />
   </ItemGroup>
 
+  <ItemGroup>
+    <!-- 同じ版で一緒に配るパッケージとテストだけ。ホストに見せるものは public にする。 -->
+    <InternalsVisibleTo Include="Editor.Controls" />
+    <InternalsVisibleTo Include="Editor.Controls.Defaults" />
+    <InternalsVisibleTo Include="Editor.Core.Tests" />
+    <InternalsVisibleTo Include="Editor.Controls.Tests" />
+  </ItemGroup>
 </Project>

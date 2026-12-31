@@ -9,7 +9,7 @@ namespace Editor.Core.Editing;
 /// <para>ガイドの上限（<see cref="BracketGuideScanner.MaxGuides"/>）に届くファイルでは、上限で切った結果を
 /// 引き継ぐと切り方が全体の走査とずれうるので、引き継がずに毎回全体を走査する。</para>
 /// </summary>
-public sealed class BracketGuideIndex
+internal sealed class BracketGuideIndex
 {
     private BracketGuideSyntax? _syntax;
     private string[]? _lines;

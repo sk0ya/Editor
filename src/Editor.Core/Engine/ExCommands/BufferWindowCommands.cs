@@ -11,7 +11,7 @@ namespace Editor.Core.Engine.ExCommands;
 /// ホストが <see cref="IEditorWorkbench"/> を渡していればその一覧（Loomo ならエディタのタブ）を相手にし、
 /// 無ければエンジン内の <see cref="BufferManager"/> を使う。窓の操作はイベントでホストへ頼む。
 /// </summary>
-public class BufferWindowCommands(BufferManager bufferManager, Func<IEditorWorkbench?> workbench)
+internal class BufferWindowCommands(BufferManager bufferManager, Func<IEditorWorkbench?> workbench)
 {
     private static readonly Regex Verb = new(
         @"^(?<verb>ls|buffers|files|buffer|bu|b|bnext|bn|bNext|bN|bprevious|bprev|bp|bfirst|bf|brewind|br|blast|bl|bdelete|bd|bwipeout|bw|bunload|bun|badd|bad|only|on|wincmd|winc|resize|res)(?<bang>!)?(?=$|\s|\d|[#%+\-])",

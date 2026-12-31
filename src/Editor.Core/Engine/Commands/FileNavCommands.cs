@@ -8,7 +8,7 @@ namespace Editor.Core.Engine.Commands;
 /// path-like token under the cursor and emits an OpenFileRequested/OpenUrlRequested
 /// event for the host to act on.
 /// </summary>
-public class FileNavCommands(BufferManager bufferManager)
+internal class FileNavCommands(BufferManager bufferManager)
 {
     public bool TryHandle(string cmd, CursorPosition cursor, List<VimEvent> events)
     {

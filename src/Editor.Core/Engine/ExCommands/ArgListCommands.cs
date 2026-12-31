@@ -11,7 +11,7 @@ namespace Editor.Core.Engine.ExCommands;
 /// 引数リスト（開くファイルの並び）：:args :next :prev :first :last :argument :argadd :argdelete :wnext :argdo。
 /// ファイルを開くのは <see cref="OpenFileRequestedEvent"/> でホストへ頼む。
 /// </summary>
-public class ArgListCommands(BufferManager bufferManager, Func<IEditorWorkbench?> workbench, Func<string?> workingDirectory)
+internal class ArgListCommands(BufferManager bufferManager, Func<IEditorWorkbench?> workbench, Func<string?> workingDirectory)
 {
     private readonly List<string> _args = [];
     private int _index = -1;

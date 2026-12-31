@@ -9,7 +9,7 @@ namespace Editor.Core.Engine;
 /// backward word-end motion (ge/gE) against a <see cref="TextBuffer"/>. Stateless —
 /// constructed per call the same way as <see cref="MotionEngine"/>.
 /// </summary>
-public sealed class TextObjectEngine(TextBuffer buffer)
+internal sealed class TextObjectEngine(TextBuffer buffer)
 {
     private readonly TextBuffer _buf = buffer;
 

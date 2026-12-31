@@ -11,14 +11,14 @@ public enum MotionApplication
     Operator
 }
 
-public enum MotionShape
+internal enum MotionShape
 {
     Characterwise,
     Linewise,
     Blockwise
 }
 
-public sealed record MotionRequest(
+internal sealed record MotionRequest(
     string Motion,
     CursorPosition Start,
     int Count = 1,
@@ -29,7 +29,7 @@ public sealed record MotionRequest(
     int ViewportVisibleLines = 25,
     bool AllowEndOfLine = false);
 
-public sealed record MotionResult(
+internal sealed record MotionResult(
     CursorPosition Start,
     CursorPosition Target,
     MotionType Type,
@@ -37,7 +37,7 @@ public sealed record MotionResult(
     bool AddToJumpList,
     bool UpdateStickyColumn);
 
-public interface IMotionService
+internal interface IMotionService
 {
     MotionResult? Calculate(MotionRequest request);
 }
@@ -46,7 +46,7 @@ public interface IMotionService
 /// Extension point for fold-aware or display-line-aware motion calculation.
 /// Returning true prevents the logical-line backend from recalculating the motion.
 /// </summary>
-public interface IMotionOverride
+internal interface IMotionOverride
 {
     bool TryCalculate(
         MotionRequest request,
@@ -58,7 +58,7 @@ public interface IMotionOverride
 /// Shared motion calculation entry point for Normal, Visual, and operator applications.
 /// Mode-specific code applies the returned result but does not recalculate the target.
 /// </summary>
-public sealed class MotionService(
+internal sealed class MotionService(
     BufferManager buffers,
     IEnumerable<IMotionOverride>? overrides = null) : IMotionService
 {

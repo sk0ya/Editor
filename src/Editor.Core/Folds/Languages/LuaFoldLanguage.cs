@@ -4,7 +4,7 @@ namespace Editor.Core.Folds.Languages;
 /// Lua のフォールド検出。function/if-then/for-do/while-do/do ブロックは end、
 /// repeat ブロックは until で閉じる（閉じキーワードをスタックで追跡）。
 /// </summary>
-public class LuaFoldLanguage : IFoldLanguage
+internal class LuaFoldLanguage : IFoldLanguage
 {
     public string[] Extensions => [".lua"];
 

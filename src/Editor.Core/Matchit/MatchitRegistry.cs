@@ -6,7 +6,7 @@ namespace Editor.Core.Matchit;
 /// Resolves the <see cref="IMatchitLanguage"/> for a file's extension, analogous to
 /// <see cref="Editor.Core.Folds.SyntaxFoldDetector"/>.
 /// </summary>
-public static class MatchitRegistry
+internal static class MatchitRegistry
 {
     private static readonly IMatchitLanguage[] _languages =
     [

@@ -10,7 +10,7 @@ namespace Editor.Core.Engine.Ops;
 /// handful of VimEngine re-entry points it needs to replay a change as callbacks
 /// (same shape as the Editor.Controls managers, e.g. <c>MultiCursorManager</c>).
 /// </summary>
-public sealed class RepeatTracker(
+internal sealed class RepeatTracker(
     RegisterManager registerManager,
     Action<ParsedCommand, List<VimEvent>> executeNormalCommand,
     Action<string, bool, bool, bool, List<VimEvent>> processKeyInternal,

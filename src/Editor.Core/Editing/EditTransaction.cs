@@ -33,7 +33,7 @@ public sealed record EditTransactionOptions(
 /// </summary>
 public delegate string? HostEditGuard(IReadOnlyList<string> before, IReadOnlyList<string> after);
 
-public interface IEditTransactionService
+internal interface IEditTransactionService
 {
     EditTransactionResult Execute(
         List<VimEvent> events,
@@ -51,7 +51,7 @@ public interface IEditTransactionService
 /// Insert mode <c>cc</c> entered — and returns how to put it back (given the events list to report
 /// on). The text and the cursor are restored here.
 /// </param>
-public sealed class EditTransactionService(
+internal sealed class EditTransactionService(
     BufferManager buffers,
     MarkManager marks,
     SyntaxEngine syntax,

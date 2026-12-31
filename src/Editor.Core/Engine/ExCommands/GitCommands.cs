@@ -3,7 +3,7 @@ using Editor.Core.Models;
 namespace Editor.Core.Engine.ExCommands;
 
 /// <summary>Handles the :Git* ex commands (blame/status/commit/stage/unstage/diff/log/push/pull).</summary>
-public static class GitCommands
+internal static class GitCommands
 {
     public static bool TryHandle(string cmd, out ExResult result)
     {

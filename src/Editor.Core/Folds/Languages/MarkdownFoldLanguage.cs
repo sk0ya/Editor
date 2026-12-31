@@ -5,7 +5,7 @@ namespace Editor.Core.Folds.Languages;
 /// ・見出し (# ## ###) → 同レベル以上の次の見出しまでを fold
 /// ・コードブロック (``` ... ```) を fold
 /// </summary>
-public class MarkdownFoldLanguage : IFoldLanguage
+internal class MarkdownFoldLanguage : IFoldLanguage
 {
     public string[] Extensions => [".md", ".markdown"];
 

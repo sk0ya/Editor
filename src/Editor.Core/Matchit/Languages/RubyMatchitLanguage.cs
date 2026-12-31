@@ -2,7 +2,7 @@ namespace Editor.Core.Matchit.Languages;
 
 /// <summary>Ruby keyword-chain matching: if/elsif/else/end, def/end, class/end, module/end,
 /// case/when/else/end, do/end.</summary>
-public class RubyMatchitLanguage : IMatchitLanguage
+internal class RubyMatchitLanguage : IMatchitLanguage
 {
     public string[] Extensions => [".rb"];
 

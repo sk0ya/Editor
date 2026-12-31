@@ -5,7 +5,7 @@ namespace Editor.Core.Editing;
 /// Used to visually realign table columns (e.g. when full-width characters throw off
 /// space-padded alignment) without touching the underlying buffer text.
 /// </summary>
-public static class MarkdownTableLayout
+internal static class MarkdownTableLayout
 {
     public readonly record struct CellSpan(int Start, int End);
 

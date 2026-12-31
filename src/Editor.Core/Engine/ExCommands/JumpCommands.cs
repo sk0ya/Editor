@@ -8,7 +8,7 @@ namespace Editor.Core.Engine.ExCommands;
 /// VsVim と共用の .vimrc の <c>:vsc ツール.InvokePeasyMotion</c> などもここで受ける——PeasyMotion の 3 つだけで、
 /// ほかの <c>:vsc</c> は知らないコマンドのまま（E492）。
 /// </summary>
-public static class JumpCommands
+internal static class JumpCommands
 {
     public static bool TryHandle(string cmd, out ExResult result)
     {
