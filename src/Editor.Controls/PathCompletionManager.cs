@@ -15,7 +15,7 @@ namespace Editor.Controls;
 /// <c>SnippetTabStopManager</c> — the control owns an instance and passes the WPF-side
 /// callback (key replay) it needs to insert an accepted item via the existing Insert-mode path.
 /// </summary>
-public sealed class PathCompletionManager(
+internal sealed class PathCompletionManager(
     VimEngine engine,
     EditorCanvas canvas,
     IEditorLspView lspManager,

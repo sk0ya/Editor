@@ -14,10 +14,10 @@ namespace Editor.Controls.Lsp;
 /// crash recovery all live behind <see cref="ILspWorkspace"/>, so opening the same solution in five
 /// tabs is five bridges over one server.</para>
 /// </summary>
-public sealed class LspViewBridge : IEditorLspView
+internal sealed class LspViewBridge : IEditorLspView
 {
     private readonly Dispatcher _dispatcher;
-    private readonly ILspWorkspace _workspace;
+    private readonly ILspWorkspace? _workspace;   // null＝ホストが LSP を渡していない
 
     private ILspDocument? _document;
     private string? _currentUri;
@@ -109,35 +109,6 @@ public sealed class LspViewBridge : IEditorLspView
     public int CompletionScrollOffset => _completionScrollOffset;
     public bool CompletionVisible => _completionVisible;
     public LspSignatureHelp? CurrentSignatureHelp => _signatureHelp;
-    /// <summary>Fallback for host-provided, language-specific completion.</summary>
-    public Func<int, int, CancellationToken, Task<IReadOnlyList<LspCompletionItem>>>? HostCompletionProvider { get; set; }
-    /// <summary>LSP の結果があっても<b>常に</b>合流させるホストの候補（Live Template／Postfix 等）。
-    /// <see cref="HostCompletionProvider"/>（LSP が 0 件のときの代替）とは意味が違う。</summary>
-    public Func<int, int, CancellationToken, Task<IReadOnlyList<LspCompletionItem>>>? HostSupplementalCompletionProvider { get; set; }
-    /// <summary>Fallback for host-provided, language-specific semantic tokens.</summary>
-    public Func<CancellationToken, Task<IReadOnlyList<SemanticToken>>>? HostSemanticTokensProvider { get; set; }
-    /// <summary>Fallback for host-provided, language-specific signature help.</summary>
-    public Func<int, int, CancellationToken, Task<LspSignatureHelp?>>? HostSignatureHelpProvider { get; set; }
-    /// <summary>Fallback for host-provided, language-specific semantic rename.</summary>
-    public Func<int, int, string, CancellationToken, Task<LspWorkspaceEdit?>>? HostRenameProvider { get; set; }
-    /// <summary>Fallback for host-provided, language-specific rename range validation.</summary>
-    public Func<int, int, CancellationToken, Task<LspRange?>>? HostPrepareRenameProvider { get; set; }
-    /// <summary>Fallback for host-provided, language-specific document highlights.</summary>
-    public Func<int, int, CancellationToken, Task<IReadOnlyList<DocumentHighlight>>>? HostDocumentHighlightProvider { get; set; }
-    /// <summary>Fallback for host-provided, language-specific definition lookup.</summary>
-    public Func<int, int, CancellationToken, Task<(string Uri, int Line, int Column)?>>? HostDefinitionProvider { get; set; }
-    /// <summary>Fallback for host-provided, language-specific reference lookup.</summary>
-    public Func<int, int, CancellationToken, Task<IReadOnlyList<LspLocation>>>? HostReferencesProvider { get; set; }
-    /// <summary>Fallback for host-provided, language-specific implementation lookup.</summary>
-    public Func<int, int, CancellationToken, Task<IReadOnlyList<LspLocation>>>? HostImplementationProvider { get; set; }
-    /// <summary>Fallback for host-provided, language-specific type-definition lookup.</summary>
-    public Func<int, int, CancellationToken, Task<IReadOnlyList<LspLocation>>>? HostTypeDefinitionProvider { get; set; }
-    /// <summary>Fallback for host-provided, language-specific declaration lookup.</summary>
-    public Func<int, int, CancellationToken, Task<IReadOnlyList<LspLocation>>>? HostDeclarationProvider { get; set; }
-    /// <summary>Fallback for host-provided, language-specific hover information.</summary>
-    public Func<int, int, CancellationToken, Task<string?>>? HostHoverProvider { get; set; }
-    /// <summary>Fallback for host-provided, language-specific inlay hints.</summary>
-    public Func<int, int, CancellationToken, Task<IReadOnlyList<InlayHint>>>? HostInlayHintProvider { get; set; }
     public IReadOnlyList<LspCodeAction> CurrentCodeActions => _codeActions;
     public IReadOnlyList<LspDocumentLink> CurrentDocumentLinks => _documentLinks;
     public IReadOnlyList<LspCodeLens> CurrentCodeLenses => _codeLenses;
@@ -156,23 +127,6 @@ public sealed class LspViewBridge : IEditorLspView
 
     /// <summary>現在のサーバーが textDocument/rangeFormatting をサポートしているか。</summary>
     public bool ServerSupportsRangeFormatting => _document?.ServerSupportsRangeFormatting == true;
-    public bool ServerSupportsCompletionResolve => _document?.ServerSupportsCompletionResolve == true;
-    public bool ServerSupportsImplementation => _document?.ServerSupportsImplementation == true;
-    public bool ServerSupportsTypeDefinition => _document?.ServerSupportsTypeDefinition == true;
-    public bool ServerSupportsDeclaration => _document?.ServerSupportsDeclaration == true;
-    public bool ServerSupportsPrepareRename => _document?.ServerSupportsPrepareRename == true;
-    public bool HasHostRenameProvider => HostRenameProvider is not null;
-    public bool HasHostPrepareRenameProvider => HostPrepareRenameProvider is not null;
-    public bool HasHostDefinitionProvider => HostDefinitionProvider is not null;
-    public bool HasHostReferencesProvider => HostReferencesProvider is not null;
-    public bool HasHostImplementationProvider => HostImplementationProvider is not null;
-    public bool HasHostTypeDefinitionProvider => HostTypeDefinitionProvider is not null;
-    public bool HasHostDeclarationProvider => HostDeclarationProvider is not null;
-    public bool HasHostHoverProvider => HostHoverProvider is not null;
-    public bool HasHostDocumentHighlightProvider => HostDocumentHighlightProvider is not null;
-    public bool HasHostCompletionProvider => HostCompletionProvider is not null;
-    public bool ServerSupportsDocumentHighlight => _document?.ServerSupportsDocumentHighlight == true;
-    public IReadOnlyList<string> ServerCodeActionKinds => _document?.ServerCodeActionKinds ?? [];
     public IReadOnlyList<string> CompletionTriggerCharacters => _document?.CompletionTriggerCharacters ?? ["."];
 
     /// <summary>Fired on the dispatcher thread for status bar messages.</summary>
@@ -206,10 +160,16 @@ public sealed class LspViewBridge : IEditorLspView
 
     public string? CurrentUri => _currentUri;
 
-    public LspViewBridge(Dispatcher dispatcher, ILspWorkspace workspace)
+    public HostLanguageProviders Host { get; }
+
+    /// <summary>この場で問い合わせてよい文書。無い・未同期・切断中なら null。</summary>
+    private ILspDocument? ReadyDocument => _documentReady && _document is { IsConnected: true } doc ? doc : null;
+
+    public LspViewBridge(Dispatcher dispatcher, ILspWorkspace? workspace, HostLanguageProviders? host = null)
     {
         _dispatcher = dispatcher;
         _workspace = workspace;
+        Host = host ?? HostLanguageProviders.None;
     }
 
     /// <summary>Call when a file is opened or the active buffer changes.</summary>
@@ -222,9 +182,7 @@ public sealed class LspViewBridge : IEditorLspView
         HideCompletion();
         HideSignatureHelp();
         HideCodeActions();
-        _highlightCts?.Cancel();
-        _highlightCts?.Dispose();
-        _highlightCts = null;
+        CancelAndClear(ref _highlightCts);
         _documentHighlights = null;
         _documentLinks = [];
         DocumentLinksChanged?.Invoke(_documentLinks);
@@ -233,9 +191,7 @@ public sealed class LspViewBridge : IEditorLspView
         SetCodeLensStale(false);
         _diagnostics = [];
         _inlayHints = [];
-        _inlayHintsCts?.Cancel();
-        _inlayHintsCts?.Dispose();
-        _inlayHintsCts = null;
+        CancelAndClear(ref _inlayHintsCts);
         _inlayHintDebounce?.Stop();
         InlayHintsChanged?.Invoke(_inlayHints);
         _documentSymbols = [];
@@ -263,7 +219,7 @@ public sealed class LspViewBridge : IEditorLspView
             return;
         }
 
-        var document = _workspace.OpenDocument(filePath, text);
+        var document = _workspace?.OpenDocument(filePath, text);
         if (document == null)
         {
             _currentUri = null;
@@ -620,9 +576,11 @@ public sealed class LspViewBridge : IEditorLspView
         return lines;
     }
 
-    private void CancelCodeLensRequests()
+    private void CancelCodeLensRequests() => CancelAndClear(ref _codeLensCts);
+
+    private static void CancelAndClear(ref CancellationTokenSource? source)
     {
-        var cts = Interlocked.Exchange(ref _codeLensCts, null);
+        var cts = Interlocked.Exchange(ref source, null);
         cts?.Cancel();
         cts?.Dispose();
     }
@@ -701,7 +659,7 @@ public sealed class LspViewBridge : IEditorLspView
             if (!_semanticTokensEnabled) return;
             if (doc?.IsConnected == true && _documentReady)
                 _ = RequestSemanticTokensInternalAsync(doc);
-            else if (HostSemanticTokensProvider is { } provider)
+            else if (Host.SemanticTokens is { } provider)
                 _ = RequestHostSemanticTokensAsync(provider, doc);
         }, null, SemanticTokenDebounceMs, Timeout.Infinite);
     }
@@ -761,18 +719,19 @@ public sealed class LspViewBridge : IEditorLspView
     public async Task<string?> RequestCompletionAsync(int line, int character)
     {
         var doc = _document;
-        var supplemental = HostSupplementalCompletionProvider;
-        if (doc?.IsConnected != true && HostCompletionProvider is null && supplemental is null)
-            return "LSP: no language server for this file type";
+        var supplemental = Host.SupplementalCompletion;
+        if (doc?.IsConnected != true && Host.Completion is null && supplemental is null)
+            return _workspace is null
+                ? "LSP integration is not configured"
+                : "LSP: no language server for this file type";
 
-        if (doc?.IsConnected == true && !_documentReady && HostCompletionProvider is null && supplemental is null)
+        if (doc?.IsConnected == true && !_documentReady && Host.Completion is null && supplemental is null)
             return "LSP: indexing… try again in a moment";
 
         Log($"[LSP] completion request line={line} col={character}");
 
         // Cancel any in-flight request so it is both discarded and stops working.
-        _completionCts?.Cancel();
-        _completionCts?.Dispose();
+        CancelAndClear(ref _completionCts);
         _completionCts = new CancellationTokenSource();
         var requestCts = _completionCts;
         var documentGeneration = Volatile.Read(ref _documentGeneration);
@@ -789,7 +748,7 @@ public sealed class LspViewBridge : IEditorLspView
             items = doc?.IsConnected == true && _documentReady
                 ? await doc.RequestCompletionAsync(line, character, ct)
                 : [];
-            if (items.Count == 0 && HostCompletionProvider is { } provider)
+            if (items.Count == 0 && Host.Completion is { } provider)
                 items = await provider(line, character, ct);
             items = CompletionMerge.Merge(await supplementalTask, items);
         }
@@ -856,7 +815,7 @@ public sealed class LspViewBridge : IEditorLspView
             }
             Log($"hover: lsp empty after {watch.ElapsedMilliseconds}ms");
         }
-        if (HostHoverProvider is { } provider)
+        if (Host.Hover is { } provider)
         {
             var beforeHost = watch.ElapsedMilliseconds;
             var result = await provider(line, character, CancellationToken.None);
@@ -880,15 +839,9 @@ public sealed class LspViewBridge : IEditorLspView
     /// <summary>Request the definition while preserving an external URI for host peek surfaces.</summary>
     public async Task<(string Uri, int Line, int Column)?> RequestDefinitionLocationAsync(int line, int character)
     {
-        var doc = _document;
-        if (_documentReady && doc?.IsConnected == true)
-        {
-            var result = await doc.RequestDefinitionAsync(line, character);
-            if (result is not null) return result;
-        }
-        if (HostDefinitionProvider is { } provider)
-            return await provider(line, character, CancellationToken.None);
-        return null;
+        if (ReadyDocument is { } doc && await doc.RequestDefinitionAsync(line, character) is { } location)
+            return location;
+        return Host.Definition is { } host ? await host(line, character, CancellationToken.None) : null;
     }
 
     public async Task<LspCompletionItem?> ResolveCompletionAsync(
@@ -900,60 +853,42 @@ public sealed class LspViewBridge : IEditorLspView
         return await doc.ResolveCompletionAsync(item, ct);
     }
 
-    public async Task<IReadOnlyList<LspLocation>> RequestImplementationAsync(
-        int line, int character, CancellationToken ct = default)
-    {
-        var doc = _document;
-        if (_documentReady && doc?.IsConnected == true && doc.ServerSupportsImplementation)
-        {
-            var result = await doc.RequestImplementationAsync(line, character, ct);
-            if (result.Count > 0) return result;
-        }
-        if (HostImplementationProvider is { } provider)
-            return await provider(line, character, ct);
-        return [];
-    }
+    public Task<IReadOnlyList<LspLocation>> RequestImplementationAsync(
+        int line, int character, CancellationToken ct = default) =>
+        LocationsAsync(ReadyDocument is { ServerSupportsImplementation: true } doc
+            ? () => doc.RequestImplementationAsync(line, character, ct) : null, Host.Implementation, line, character, ct);
 
-    public async Task<IReadOnlyList<LspLocation>> RequestTypeDefinitionAsync(
-        int line, int character, CancellationToken ct = default)
-    {
-        var doc = _document;
-        if (_documentReady && doc?.IsConnected == true && doc.ServerSupportsTypeDefinition)
-        {
-            var result = await doc.RequestTypeDefinitionAsync(line, character, ct);
-            if (result.Count > 0) return result;
-        }
-        if (HostTypeDefinitionProvider is { } provider)
-            return await provider(line, character, ct);
-        return [];
-    }
+    public Task<IReadOnlyList<LspLocation>> RequestTypeDefinitionAsync(
+        int line, int character, CancellationToken ct = default) =>
+        LocationsAsync(ReadyDocument is { ServerSupportsTypeDefinition: true } doc
+            ? () => doc.RequestTypeDefinitionAsync(line, character, ct) : null, Host.TypeDefinition, line, character, ct);
 
-    public async Task<IReadOnlyList<LspLocation>> RequestDeclarationAsync(
-        int line, int character, CancellationToken ct = default)
+    public Task<IReadOnlyList<LspLocation>> RequestDeclarationAsync(
+        int line, int character, CancellationToken ct = default) =>
+        LocationsAsync(ReadyDocument is { ServerSupportsDeclaration: true } doc
+            ? () => doc.RequestDeclarationAsync(line, character, ct) : null, Host.Declaration, line, character, ct);
+
+    public Task<IReadOnlyList<LspLocation>> RequestReferencesAsync(int line, int character) =>
+        LocationsAsync(ReadyDocument is { } doc
+            ? () => doc.RequestReferencesAsync(line, character) : null, Host.References, line, character, default);
+
+    /// <summary>まずサーバーへ、空ならホストへ。</summary>
+    private static async Task<IReadOnlyList<LspLocation>> LocationsAsync(
+        Func<Task<IReadOnlyList<LspLocation>>>? server,
+        Func<int, int, CancellationToken, Task<IReadOnlyList<LspLocation>>>? host,
+        int line, int character, CancellationToken ct)
     {
-        var doc = _document;
-        if (_documentReady && doc?.IsConnected == true && doc.ServerSupportsDeclaration)
-        {
-            var result = await doc.RequestDeclarationAsync(line, character, ct);
-            if (result.Count > 0) return result;
-        }
-        if (HostDeclarationProvider is { } provider)
-            return await provider(line, character, ct);
-        return [];
+        if (server is not null && await server() is { Count: > 0 } found) return found;
+        return host is null ? [] : await host(line, character, ct);
     }
 
     public async Task<LspRange?> PrepareRenameAsync(
         int line, int character, CancellationToken ct = default)
     {
-        var doc = _document;
-        if (_documentReady && doc?.IsConnected == true && doc.ServerSupportsPrepareRename)
-        {
-            var range = await doc.PrepareRenameAsync(line, character, ct);
-            if (range is not null) return range;
-        }
-        return HostPrepareRenameProvider is { } provider
-            ? await provider(line, character, ct)
-            : null;
+        if (ReadyDocument is { ServerSupportsPrepareRename: true } doc &&
+            await doc.PrepareRenameAsync(line, character, ct) is { } range)
+            return range;
+        return Host.PrepareRename is { } host ? await host(line, character, ct) : null;
     }
 
     public Task<bool> ExecuteCompletionCommandAsync(
@@ -1019,9 +954,7 @@ public sealed class LspViewBridge : IEditorLspView
     {
         // Cancel any in-flight completion request so a late response
         // cannot re-open the popup after an explicit close.
-        _completionCts?.Cancel();
-        _completionCts?.Dispose();
-        _completionCts = null;
+        CancelAndClear(ref _completionCts);
         if (!_completionVisible && _rawCompletionItems.Count == 0) return;
         _completionVisible = false;
         _rawCompletionItems = [];
@@ -1038,8 +971,7 @@ public sealed class LspViewBridge : IEditorLspView
     public async Task RequestSignatureHelpAsync(int line, int character)
     {
         // Cancel any in-flight request so it is both discarded and stops working.
-        _signatureHelpCts?.Cancel();
-        _signatureHelpCts?.Dispose();
+        CancelAndClear(ref _signatureHelpCts);
         _signatureHelpCts = new CancellationTokenSource();
         var ct = _signatureHelpCts.Token;
         var doc = _document;
@@ -1061,7 +993,7 @@ public sealed class LspViewBridge : IEditorLspView
             }
         }
 
-        if (help?.Signatures.Count is not > 0 && HostSignatureHelpProvider is { } provider)
+        if (help?.Signatures.Count is not > 0 && Host.SignatureHelp is { } provider)
         {
             try
             {
@@ -1091,9 +1023,7 @@ public sealed class LspViewBridge : IEditorLspView
     {
         // Cancel any in-flight request so a late response cannot re-show
         // the popup after an explicit close (e.g. typing ')').
-        _signatureHelpCts?.Cancel();
-        _signatureHelpCts?.Dispose();
-        _signatureHelpCts = null;
+        CancelAndClear(ref _signatureHelpCts);
         if (_signatureHelp == null) return;
         _signatureHelp = null;
         StateChanged?.Invoke();
@@ -1102,93 +1032,43 @@ public sealed class LspViewBridge : IEditorLspView
     /// <summary>Request rename workspace edit.</summary>
     public async Task<LspWorkspaceEdit?> RequestRenameAsync(int line, int character, string newName)
     {
-        var doc = _document;
-        if (_documentReady && doc?.IsConnected == true)
-        {
-            var edit = await doc.RequestRenameAsync(line, character, newName);
-            if (edit is { Changes.Count: > 0 }) return edit;
-        }
-        if (HostRenameProvider is { } provider)
-            return await provider(line, character, newName, CancellationToken.None);
-        return null;
-    }
-
-    /// <summary>Request all references at the given position.</summary>
-    public async Task<IReadOnlyList<LspLocation>> RequestReferencesAsync(int line, int character)
-    {
-        var doc = _document;
-        if (_documentReady && doc?.IsConnected == true)
-        {
-            var result = await doc.RequestReferencesAsync(line, character);
-            if (result.Count > 0) return result;
-        }
-        if (HostReferencesProvider is { } provider)
-            return await provider(line, character, CancellationToken.None);
-        return [];
+        if (ReadyDocument is { } doc &&
+            await doc.RequestRenameAsync(line, character, newName) is { Changes.Count: > 0 } edit)
+            return edit;
+        return Host.Rename is { } host ? await host(line, character, newName, CancellationToken.None) : null;
     }
 
     /// <summary>Request code actions at the given cursor line.</summary>
-    public async Task<IReadOnlyList<LspCodeAction>> RequestCodeActionsAsync(int line, int character)
-    {
-        var doc = _document;
-        if (!_documentReady || doc?.IsConnected != true) return [];
-        var generation = Volatile.Read(ref _documentGeneration);
-        var actions = await doc.RequestCodeActionsAsync(line, character);
-        if (!ReferenceEquals(doc, _document) || generation != Volatile.Read(ref _documentGeneration))
-        {
-            StatusMessage?.Invoke("Code Action: 文書が変更されたため古い応答を破棄しました。再度実行してください。");
-            return [];
-        }
-        return actions;
-    }
+    public Task<IReadOnlyList<LspCodeAction>> RequestCodeActionsAsync(int line, int character) =>
+        CodeActionsAsync(doc => doc.RequestCodeActionsAsync(line, character));
 
     /// <summary>Request code actions covering a range (Extract Method 等は1点では出ない).</summary>
-    public async Task<IReadOnlyList<LspCodeAction>> RequestCodeActionsAsync(
-        LspRange range, IReadOnlyList<string>? only)
+    public Task<IReadOnlyList<LspCodeAction>> RequestCodeActionsAsync(LspRange range, IReadOnlyList<string>? only) =>
+        CodeActionsAsync(doc => doc.RequestCodeActionsAsync(range, only));
+
+    private async Task<IReadOnlyList<LspCodeAction>> CodeActionsAsync(
+        Func<ILspDocument, Task<IReadOnlyList<LspCodeAction>>> request)
     {
-        var doc = _document;
-        if (!_documentReady || doc?.IsConnected != true) return [];
+        if (ReadyDocument is not { } doc) return [];
         var generation = Volatile.Read(ref _documentGeneration);
-        var actions = await doc.RequestCodeActionsAsync(range, only);
-        if (!ReferenceEquals(doc, _document) || generation != Volatile.Read(ref _documentGeneration))
-        {
-            StatusMessage?.Invoke("Code Action: 文書が変更されたため古い応答を破棄しました。再度実行してください。");
-            return [];
-        }
-        return actions;
+        var actions = await request(doc);
+        if (ReferenceEquals(doc, _document) && generation == Volatile.Read(ref _documentGeneration))
+            return actions;
+        StatusMessage?.Invoke("Code Action: 文書が変更されたため古い応答を破棄しました。再度実行してください。");
+        return [];
     }
 
-    public Task<LspCodeAction?> ResolveCodeActionAsync(LspCodeAction action)
-    {
-        var doc = _document;
-        return _documentReady && doc?.IsConnected == true
-            ? doc.ResolveCodeActionAsync(action)
-            : Task.FromResult<LspCodeAction?>(null);
-    }
+    public Task<LspCodeAction?> ResolveCodeActionAsync(LspCodeAction action) =>
+        ReadyDocument?.ResolveCodeActionAsync(action) ?? Task.FromResult<LspCodeAction?>(null);
 
-    public Task<bool> ExecuteCodeActionCommandAsync(LspCodeActionCommand command)
-    {
-        var doc = _document;
-        return _documentReady && doc?.IsConnected == true
-            ? doc.ExecuteCommandAsync(command)
-            : Task.FromResult(false);
-    }
+    public Task<LspCodeLens?> ResolveCodeLensAsync(LspCodeLens lens) =>
+        ReadyDocument?.ResolveCodeLensAsync(lens) ?? Task.FromResult<LspCodeLens?>(null);
 
-    public Task<LspCodeLens?> ResolveCodeLensAsync(LspCodeLens lens)
-    {
-        var doc = _document;
-        return _documentReady && doc?.IsConnected == true
-            ? doc.ResolveCodeLensAsync(lens)
-            : Task.FromResult<LspCodeLens?>(null);
-    }
+    public Task<bool> ExecuteCodeActionCommandAsync(LspCodeActionCommand command) =>
+        ReadyDocument?.ExecuteCommandAsync(command) ?? Task.FromResult(false);
 
-    public Task<bool> ExecuteCodeLensCommandAsync(LspCodeActionCommand command)
-    {
-        var doc = _document;
-        return _documentReady && doc?.IsConnected == true
-            ? doc.ExecuteCommandAsync(command)
-            : Task.FromResult(false);
-    }
+    public Task<bool> ExecuteCodeLensCommandAsync(LspCodeActionCommand command) =>
+        ExecuteCodeActionCommandAsync(command);
 
     /// <summary>Show code actions popup with the given items.</summary>
     public void ShowCodeActions(IReadOnlyList<LspCodeAction> actions)
@@ -1297,8 +1177,7 @@ public sealed class LspViewBridge : IEditorLspView
     public async Task RequestDocumentHighlightAsync(string uri, int line, int character)
     {
         // Cancel and dispose any in-flight highlight request
-        _highlightCts?.Cancel();
-        _highlightCts?.Dispose();
+        CancelAndClear(ref _highlightCts);
         _highlightCts = new CancellationTokenSource();
         var ct = _highlightCts.Token;
 
@@ -1311,7 +1190,7 @@ public sealed class LspViewBridge : IEditorLspView
                 doc.ServerSupportsDocumentHighlight)
                 highlights = await doc.RequestDocumentHighlightAsync(line, character, ct);
 
-            if (highlights is not { } && HostDocumentHighlightProvider is { } provider)
+            if (highlights is not { } && Host.DocumentHighlight is { } provider)
                 highlights = await provider(line, character, ct);
             if (highlights is not { }) return;
 
@@ -1331,9 +1210,7 @@ public sealed class LspViewBridge : IEditorLspView
     /// <summary>Clear document highlights immediately.</summary>
     public void ClearDocumentHighlights()
     {
-        _highlightCts?.Cancel();
-        _highlightCts?.Dispose();
-        _highlightCts = null;
+        CancelAndClear(ref _highlightCts);
         if (_documentHighlights is null or { Count: 0 }) return;
         _documentHighlights = [];
         DocumentHighlightsChanged?.Invoke([]);
@@ -1401,8 +1278,7 @@ public sealed class LspViewBridge : IEditorLspView
     public void RequestInlayHints(int startLine, int endLine)
     {
         if (!_inlayHintsEnabled) return;
-        _inlayHintsCts?.Cancel();
-        _inlayHintsCts?.Dispose();
+        CancelAndClear(ref _inlayHintsCts);
         _inlayHintsCts = new CancellationTokenSource();
         _ = RequestInlayHintsInternalAsync(
             _document, startLine, endLine, _inlayHintsCts.Token);
@@ -1410,9 +1286,7 @@ public sealed class LspViewBridge : IEditorLspView
 
     private void ClearInlayHints()
     {
-        _inlayHintsCts?.Cancel();
-        _inlayHintsCts?.Dispose();
-        _inlayHintsCts = null;
+        CancelAndClear(ref _inlayHintsCts);
         _inlayHintDebounce?.Stop();
         _inlayHints = [];
         InlayHintsChanged?.Invoke(_inlayHints);
@@ -1441,7 +1315,7 @@ public sealed class LspViewBridge : IEditorLspView
         {
             if (doc?.IsConnected == true && _documentReady)
                 hints = await doc.RequestInlayHintsAsync(startLine, endLine);
-            if (hints.Count == 0 && HostInlayHintProvider is { } provider)
+            if (hints.Count == 0 && Host.InlayHints is { } provider)
                 hints = await provider(startLine, endLine, ct);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
@@ -1485,7 +1359,7 @@ public sealed class LspViewBridge : IEditorLspView
             _ = RequestSemanticTokensInternalAsync(doc);
             return;
         }
-        if (HostSemanticTokensProvider is { } hostProvider)
+        if (Host.SemanticTokens is { } hostProvider)
             _ = RequestHostSemanticTokensAsync(hostProvider, doc);
     }
 
@@ -1514,7 +1388,7 @@ public sealed class LspViewBridge : IEditorLspView
             {
                 var result = await doc.RequestSemanticTokensResultAsync(_semanticTokenResultId);
                 if ((result is null || result.Tokens.Length == 0) &&
-                    HostSemanticTokensProvider is { } hostProvider)
+                    Host.SemanticTokens is { } hostProvider)
                 {
                     var hostTokens = await hostProvider(CancellationToken.None);
                     result = new SemanticTokensResult(null, hostTokens.ToArray());
@@ -1534,7 +1408,7 @@ public sealed class LspViewBridge : IEditorLspView
         }
         catch
         {
-            if (HostSemanticTokensProvider is { } hostProvider)
+            if (Host.SemanticTokens is { } hostProvider)
                 await RequestHostSemanticTokensAsync(hostProvider, doc);
         }
     }
@@ -1557,14 +1431,10 @@ public sealed class LspViewBridge : IEditorLspView
         if (_viewDisposed) return;
         _viewDisposed = true;
         CancelCodeLensRequests();
-        _highlightCts?.Cancel();
-        _highlightCts?.Dispose();
-        _completionCts?.Cancel();
-        _completionCts?.Dispose();
-        _inlayHintsCts?.Cancel();
-        _inlayHintsCts?.Dispose();
-        _signatureHelpCts?.Cancel();
-        _signatureHelpCts?.Dispose();
+        CancelAndClear(ref _highlightCts);
+        CancelAndClear(ref _completionCts);
+        CancelAndClear(ref _inlayHintsCts);
+        CancelAndClear(ref _signatureHelpCts);
         _inlayHintDebounce?.Stop();
         _inlayHintDebounce = null;
         _symbolDebounce?.Dispose();

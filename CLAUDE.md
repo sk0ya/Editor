@@ -97,8 +97,8 @@ workspace-scoped, UI state is view-scoped":
   `LspServerDef`/`LspServerEntry`/`LspExtensions`. Pure .NET, no WPF.
 - **`Editor.Controls/Lsp/`** — `IEditorLspView` and `LspViewBridge`: one per `VimEditorControl`,
   holding **only** view state (completion / signature-help / code-action popups, breadcrumb, folding,
-  inlay hints, semantic tokens, highlights) over a single `ILspDocument` handle. `NullLspView` is used
-  when no host supplied a workspace.
+  inlay hints, semantic tokens, highlights) over a single `ILspDocument` handle. Without a workspace
+  the same class runs with no document, answering only from `HostLanguageProviders` (the `Host*Provider` options).
 - **`Editor.Controls.Defaults/Lsp/`** — reusable protocol parts a host implementation builds on:
   `LspProcess` (JSON-RPC 2.0 over stdio), `LspClient` (implements `ILspClient`), `JobObject`.
 

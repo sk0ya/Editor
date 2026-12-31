@@ -53,6 +53,14 @@ internal static class WpfTestHost
         }
     }
 
+    /// <summary>UI スレッドの上で非同期の処理を最後まで回す（待っている間もディスパッチャは動く）。</summary>
+    public static void RunAsync(Func<Task> action)
+    {
+        Task? task = null;
+        Run(() => task = action());
+        task!.WaitAsync(TimeSpan.FromSeconds(15)).GetAwaiter().GetResult();
+    }
+
     public static Window Load(FrameworkElement element, double width = 640, double height = 360)
     {
         var window = new Window

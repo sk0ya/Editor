@@ -193,7 +193,7 @@ public sealed class LspCodeLensIntegrationTests
         Assert.Null(merged[1].Command);
     }
 
-    private sealed class FakeWorkspace(FakeDocument document) : ILspWorkspace
+    internal sealed class FakeWorkspace(FakeDocument document) : ILspWorkspace
     {
         public ILspDocument? OpenDocument(string filePath, string initialText) => document;
         public bool IsServerAvailableFor(string extension) => true;
@@ -218,7 +218,7 @@ public sealed class LspCodeLensIntegrationTests
         public event Action? ServerStateChanged { add { } remove { } }
     }
 
-    private sealed class FakeDocument(
+    internal sealed class FakeDocument(
         IReadOnlyList<LspCodeLens> lenses,
         LspCodeLens resolved,
         bool supportsResolve) : ILspDocument

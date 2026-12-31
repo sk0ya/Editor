@@ -848,212 +848,8 @@ public partial class VimEditorControl : UserControl, Editor.Controls.Ime.IEditor
         _lineHighlightProvider = options.LineHighlightProvider;
         _lspWorkspace = options.LspWorkspace;
         _lspView = options.LspViewFactory?.Invoke()
-            ?? (_lspWorkspace is null
-                ? new NullLspView(Dispatcher)
-                : new LspViewBridge(Dispatcher, _lspWorkspace));
-        if (options.HostCompletionProvider is { } completionHost)
-        {
-            Func<int, int, CancellationToken, Task<IReadOnlyList<LspCompletionItem>>> provider =
-                (line, character, ct) =>
-                {
-                    var path = FilePath ?? string.Empty;
-                    var source = Text;
-                    return completionHost(path, source, line, character, ct);
-                };
-            if (_lspView is LspViewBridge bridge)
-                bridge.HostCompletionProvider = provider;
-            else if (_lspView is NullLspView nullView)
-                nullView.HostCompletionProvider = provider;
-        }
-        if (options.HostSupplementalCompletionProvider is { } supplementalHost)
-        {
-            Func<int, int, CancellationToken, Task<IReadOnlyList<LspCompletionItem>>> provider =
-                (line, character, ct) =>
-                {
-                    // 本文は UI スレッドでここで取る（ホストは背景で組み立ててよい）。対象外のファイルでは
-                    // 本文を写さない（打鍵の経路に全文の写しを足さない）。
-                    var path = FilePath ?? string.Empty;
-                    if (options.HostSupplementalCompletionAppliesTo is { } appliesTo && !appliesTo(path))
-                        return Task.FromResult<IReadOnlyList<LspCompletionItem>>([]);
-                    var source = Text;
-                    return supplementalHost(path, source, line, character, ct);
-                };
-            if (_lspView is LspViewBridge bridge)
-                bridge.HostSupplementalCompletionProvider = provider;
-            else if (_lspView is NullLspView nullView)
-                nullView.HostSupplementalCompletionProvider = provider;
-        }
-        if (options.HostSemanticTokensProvider is { } semanticHost)
-        {
-            Func<CancellationToken, Task<IReadOnlyList<SemanticToken>>> provider = ct =>
-            {
-                // Capture editor state on the control thread before semantic work runs elsewhere.
-                var path = FilePath ?? string.Empty;
-                var source = Text;
-                return semanticHost(path, source, ct);
-            };
-            if (_lspView is LspViewBridge bridge)
-                bridge.HostSemanticTokensProvider = provider;
-            else if (_lspView is NullLspView nullView)
-                nullView.HostSemanticTokensProvider = provider;
-        }
-        if (options.HostSignatureHelpProvider is { } host)
-        {
-            Func<int, int, CancellationToken, Task<LspSignatureHelp?>> provider = (line, character, ct) =>
-            {
-                // Capture editor state on the control thread before the host may
-                // move the semantic work to a background thread.
-                var path = FilePath ?? string.Empty;
-                var source = Text;
-                return host(path, source, line, character, ct);
-            };
-            if (_lspView is LspViewBridge bridge)
-                bridge.HostSignatureHelpProvider = provider;
-            else if (_lspView is NullLspView nullView)
-                nullView.HostSignatureHelpProvider = provider;
-        }
-        if (options.HostRenameProvider is { } renameHost)
-        {
-            Func<int, int, string, CancellationToken, Task<LspWorkspaceEdit?>> provider =
-                (line, character, newName, ct) =>
-                {
-                    // Capture editor state on the control thread before semantic work runs elsewhere.
-                    var path = FilePath ?? string.Empty;
-                    var source = Text;
-                    return renameHost(path, source, line, character, newName, ct);
-                };
-            if (_lspView is LspViewBridge bridge)
-                bridge.HostRenameProvider = provider;
-            else if (_lspView is NullLspView nullView)
-                nullView.HostRenameProvider = provider;
-        }
-        if (options.HostPrepareRenameProvider is { } prepareRenameHost)
-        {
-            Func<int, int, CancellationToken, Task<LspRange?>> provider =
-                (line, character, ct) =>
-                {
-                    var path = FilePath ?? string.Empty;
-                    var source = Text;
-                    return prepareRenameHost(path, source, line, character, ct);
-                };
-            if (_lspView is LspViewBridge bridge)
-                bridge.HostPrepareRenameProvider = provider;
-            else if (_lspView is NullLspView nullView)
-                nullView.HostPrepareRenameProvider = provider;
-        }
-        if (options.HostDefinitionProvider is { } definitionHost)
-        {
-            Func<int, int, CancellationToken, Task<(string Uri, int Line, int Column)?>> provider =
-                (line, character, ct) =>
-                {
-                    var path = FilePath ?? string.Empty;
-                    var source = Text;
-                    return definitionHost(path, source, line, character, ct);
-                };
-            if (_lspView is LspViewBridge bridge)
-                bridge.HostDefinitionProvider = provider;
-            else if (_lspView is NullLspView nullView)
-                nullView.HostDefinitionProvider = provider;
-        }
-        if (options.HostReferencesProvider is { } referencesHost)
-        {
-            Func<int, int, CancellationToken, Task<IReadOnlyList<LspLocation>>> provider =
-                (line, character, ct) =>
-                {
-                    var path = FilePath ?? string.Empty;
-                    var source = Text;
-                    return referencesHost(path, source, line, character, ct);
-                };
-            if (_lspView is LspViewBridge bridge)
-                bridge.HostReferencesProvider = provider;
-            else if (_lspView is NullLspView nullView)
-                nullView.HostReferencesProvider = provider;
-        }
-        if (options.HostImplementationProvider is { } implementationHost)
-        {
-            Func<int, int, CancellationToken, Task<IReadOnlyList<LspLocation>>> provider =
-                (line, character, ct) =>
-                {
-                    var path = FilePath ?? string.Empty;
-                    var source = Text;
-                    return implementationHost(path, source, line, character, ct);
-                };
-            if (_lspView is LspViewBridge bridge)
-                bridge.HostImplementationProvider = provider;
-            else if (_lspView is NullLspView nullView)
-                nullView.HostImplementationProvider = provider;
-        }
-        if (options.HostTypeDefinitionProvider is { } typeDefinitionHost)
-        {
-            Func<int, int, CancellationToken, Task<IReadOnlyList<LspLocation>>> provider =
-                (line, character, ct) =>
-                {
-                    var path = FilePath ?? string.Empty;
-                    var source = Text;
-                    return typeDefinitionHost(path, source, line, character, ct);
-                };
-            if (_lspView is LspViewBridge bridge)
-                bridge.HostTypeDefinitionProvider = provider;
-            else if (_lspView is NullLspView nullView)
-                nullView.HostTypeDefinitionProvider = provider;
-        }
-        if (options.HostDeclarationProvider is { } declarationHost)
-        {
-            Func<int, int, CancellationToken, Task<IReadOnlyList<LspLocation>>> provider =
-                (line, character, ct) =>
-                {
-                    var path = FilePath ?? string.Empty;
-                    var source = Text;
-                    return declarationHost(path, source, line, character, ct);
-                };
-            if (_lspView is LspViewBridge bridge)
-                bridge.HostDeclarationProvider = provider;
-            else if (_lspView is NullLspView nullView)
-                nullView.HostDeclarationProvider = provider;
-        }
-        if (options.HostHoverProvider is { } hoverHost)
-        {
-            Func<int, int, CancellationToken, Task<string?>> provider =
-                (line, character, ct) =>
-                {
-                    var path = FilePath ?? string.Empty;
-                    var source = Text;
-                    return hoverHost(path, source, line, character, ct);
-                };
-            if (_lspView is LspViewBridge bridge)
-                bridge.HostHoverProvider = provider;
-            else if (_lspView is NullLspView nullView)
-                nullView.HostHoverProvider = provider;
-        }
-        if (options.HostDocumentHighlightProvider is { } highlightHost)
-        {
-            Func<int, int, CancellationToken, Task<IReadOnlyList<DocumentHighlight>>> provider =
-                (line, character, ct) =>
-                {
-                    var path = FilePath ?? string.Empty;
-                    var source = Text;
-                    return highlightHost(path, source, line, character, ct);
-                };
-            if (_lspView is LspViewBridge bridge)
-                bridge.HostDocumentHighlightProvider = provider;
-            else if (_lspView is NullLspView nullView)
-                nullView.HostDocumentHighlightProvider = provider;
-        }
-        if (options.HostInlayHintProvider is { } inlayHost)
-        {
-            Func<int, int, CancellationToken, Task<IReadOnlyList<InlayHint>>> provider =
-                (startLine, endLine, ct) =>
-                {
-                    // Capture editor state on the control thread before semantic work runs elsewhere.
-                    var path = FilePath ?? string.Empty;
-                    var source = Text;
-                    return inlayHost(path, source, startLine, endLine, ct);
-                };
-            if (_lspView is LspViewBridge bridge)
-                bridge.HostInlayHintProvider = provider;
-            else if (_lspView is NullLspView nullView)
-                nullView.HostInlayHintProvider = provider;
-        }
+            ?? new LspViewBridge(Dispatcher, _lspWorkspace,
+                HostLanguageProviders.Bind(options, () => FilePath ?? string.Empty, () => Text));
         _pathCompletionManager = new PathCompletionManager(_engine, Canvas, _lspView, ProcessKey);
         _pathCompletionNavigator = new PopupKeyNavigator(
             move: d => _pathCompletionManager.MoveSelection(d),
@@ -3878,9 +3674,9 @@ public partial class VimEditorControl : UserControl, Editor.Controls.Ime.IEditor
 
         // ── LSP operations (only when a language server is connected) ──
         if (_lspView.IsConnected ||
-            _lspView.HasHostDefinitionProvider || _lspView.HasHostReferencesProvider ||
-            _lspView.HasHostImplementationProvider || _lspView.HasHostTypeDefinitionProvider ||
-            _lspView.HasHostDeclarationProvider || _lspView.HasHostHoverProvider)
+            _lspView.Host.Definition is not null || _lspView.Host.References is not null ||
+            _lspView.Host.Implementation is not null || _lspView.Host.TypeDefinition is not null ||
+            _lspView.Host.Declaration is not null || _lspView.Host.Hover is not null)
         {
             menu.Items.Add(new Separator { Style = sep });
 
@@ -3892,15 +3688,15 @@ public partial class VimEditorControl : UserControl, Editor.Controls.Ime.IEditor
             navigateMenu.Items.Add(MakeItem(_menuLabels.GoToImplementation, "gI",
                 () => _ = HandleGoToLocationsAsync(
                     (line, character) => _lspView.RequestImplementationAsync(line, character),
-                    () => _lspView.ServerSupportsImplementation || _lspView.HasHostImplementationProvider, "implementation")));
+                    () => _lspView.ServerSupportsImplementation || _lspView.Host.Implementation is not null, "implementation")));
             navigateMenu.Items.Add(MakeItem(_menuLabels.GoToTypeDefinition, "gY",
                 () => _ = HandleGoToLocationsAsync(
                     (line, character) => _lspView.RequestTypeDefinitionAsync(line, character),
-                    () => _lspView.ServerSupportsTypeDefinition || _lspView.HasHostTypeDefinitionProvider, "type definition")));
+                    () => _lspView.ServerSupportsTypeDefinition || _lspView.Host.TypeDefinition is not null, "type definition")));
             navigateMenu.Items.Add(MakeItem(_menuLabels.GoToDeclaration, "gD",
                 () => _ = HandleGoToLocationsAsync(
                     (line, character) => _lspView.RequestDeclarationAsync(line, character),
-                    () => _lspView.ServerSupportsDeclaration || _lspView.HasHostDeclarationProvider, "declaration")));
+                    () => _lspView.ServerSupportsDeclaration || _lspView.Host.Declaration is not null, "declaration")));
             navigateMenu.Items.Add(MakeItem(_menuLabels.FindReferences, "LSP",
                 () => _ = HandleFindReferencesAsync()));
             menu.Items.Add(navigateMenu);
@@ -5801,19 +5597,19 @@ public partial class VimEditorControl : UserControl, Editor.Controls.Ime.IEditor
     public Task GoToImplementationAsync()
         => HandleGoToLocationsAsync(
             (line, character) => _lspView.RequestImplementationAsync(line, character),
-            () => _lspView.ServerSupportsImplementation || _lspView.HasHostImplementationProvider, "implementation");
+            () => _lspView.ServerSupportsImplementation || _lspView.Host.Implementation is not null, "implementation");
 
     /// <summary>Host command surfaces can invoke type-definition navigation without synthesizing a key event.</summary>
     public Task GoToTypeDefinitionAsync()
         => HandleGoToLocationsAsync(
             (line, character) => _lspView.RequestTypeDefinitionAsync(line, character),
-            () => _lspView.ServerSupportsTypeDefinition || _lspView.HasHostTypeDefinitionProvider, "type definition");
+            () => _lspView.ServerSupportsTypeDefinition || _lspView.Host.TypeDefinition is not null, "type definition");
 
     /// <summary>Host command surfaces can invoke declaration navigation without synthesizing a key event.</summary>
     public Task GoToDeclarationAsync()
         => HandleGoToLocationsAsync(
             (line, character) => _lspView.RequestDeclarationAsync(line, character),
-            () => _lspView.ServerSupportsDeclaration || _lspView.HasHostDeclarationProvider, "declaration");
+            () => _lspView.ServerSupportsDeclaration || _lspView.Host.Declaration is not null, "declaration");
 
     private async Task HandleGoToLocationsAsync(
         Func<int, int, Task<IReadOnlyList<LspLocation>>> request,
@@ -5826,9 +5622,9 @@ public partial class VimEditorControl : UserControl, Editor.Controls.Ime.IEditor
             return;
         }
         if (!_lspView.IsDocumentReady &&
-            !_lspView.HasHostImplementationProvider &&
-            !_lspView.HasHostTypeDefinitionProvider &&
-            !_lspView.HasHostDeclarationProvider)
+            _lspView.Host.Implementation is null &&
+            _lspView.Host.TypeDefinition is null &&
+            _lspView.Host.Declaration is null)
         {
             ActiveStatusBar.UpdateStatus($"LSP: {operation} unavailable while the document is loading");
             return;
@@ -6131,11 +5927,11 @@ public partial class VimEditorControl : UserControl, Editor.Controls.Ime.IEditor
     private async Task HandleRenameAsync(string? prefilledName = null)
     {
         var currentWord = GetWordAtCursor();
-        if (_lspView.ServerSupportsPrepareRename || _lspView.HasHostPrepareRenameProvider)
+        if (_lspView.ServerSupportsPrepareRename || _lspView.Host.PrepareRename is not null)
         {
             var prepareCursor = _engine.Cursor;
             var renameRange = await _lspView.PrepareRenameAsync(prepareCursor.Line, prepareCursor.Column);
-            if (renameRange is null && !_lspView.HasHostRenameProvider)
+            if (renameRange is null && _lspView.Host.Rename is null)
             {
                 ActiveStatusBar.UpdateStatus("Rename: the symbol at the cursor cannot be renamed");
                 return;
@@ -7036,7 +6832,7 @@ public partial class VimEditorControl : UserControl, Editor.Controls.Ime.IEditor
                             // Request document highlights for the symbol under cursor (Normal mode)
                             var uri = _lspView.CurrentUri;
                             if (uri != null && (_lspView.ServerSupportsDocumentHighlight ||
-                                                _lspView.HasHostDocumentHighlightProvider))
+                                                _lspView.Host.DocumentHighlight is not null))
                                 _ = _lspView.RequestDocumentHighlightAsync(uri, ce.Position.Line, ce.Position.Column);
                         }
                     }
@@ -7162,17 +6958,17 @@ public partial class VimEditorControl : UserControl, Editor.Controls.Ime.IEditor
                 case VimEventType.GoToImplementationRequested:
                     _ = HandleGoToLocationsAsync(
                         (line, character) => _lspView.RequestImplementationAsync(line, character),
-                        () => _lspView.ServerSupportsImplementation || _lspView.HasHostImplementationProvider, "implementation");
+                        () => _lspView.ServerSupportsImplementation || _lspView.Host.Implementation is not null, "implementation");
                     break;
                 case VimEventType.GoToTypeDefinitionRequested:
                     _ = HandleGoToLocationsAsync(
                         (line, character) => _lspView.RequestTypeDefinitionAsync(line, character),
-                        () => _lspView.ServerSupportsTypeDefinition || _lspView.HasHostTypeDefinitionProvider, "type definition");
+                        () => _lspView.ServerSupportsTypeDefinition || _lspView.Host.TypeDefinition is not null, "type definition");
                     break;
                 case VimEventType.GoToDeclarationRequested:
                     _ = HandleGoToLocationsAsync(
                         (line, character) => _lspView.RequestDeclarationAsync(line, character),
-                        () => _lspView.ServerSupportsDeclaration || _lspView.HasHostDeclarationProvider, "declaration");
+                        () => _lspView.ServerSupportsDeclaration || _lspView.Host.Declaration is not null, "declaration");
                     break;
                 case VimEventType.FindReferencesRequested:
                     _ = HandleFindReferencesAsync();

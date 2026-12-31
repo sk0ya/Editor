@@ -16,7 +16,7 @@ namespace Editor.Controls.Lsp;
 /// is dispatcher-thread only. The implementation is what marshals the workspace's background-thread
 /// events onto the UI thread.</para>
 /// </summary>
-public interface IEditorLspView : IDisposable
+internal interface IEditorLspView : IDisposable
 {
     /// <summary>The document handle for the buffer currently shown, or null when the file has no server.</summary>
     ILspDocument? Document { get; }
@@ -48,6 +48,9 @@ public interface IEditorLspView : IDisposable
     IReadOnlyList<string> CompletionTriggerCharacters => ["."];
     string? CurrentUri { get; }
 
+    /// <summary>サーバーの代わりに答えるホストの言語機能。</summary>
+    HostLanguageProviders Host => HostLanguageProviders.None;
+
     event Action<string>? StatusMessage;
     event Action<IReadOnlyList<LspDiagnostic>>? DiagnosticsChanged;
     event Action? StateChanged;
@@ -74,14 +77,6 @@ public interface IEditorLspView : IDisposable
     /// <summary>Request the raw definition URI, preserving external (non-file) sources for peek displays.</summary>
     Task<(string Uri, int Line, int Column)?> RequestDefinitionLocationAsync(int line, int character)
         => RequestDefinitionAsync(line, character);
-    bool HasHostCompletionProvider => false;
-    bool HasHostDefinitionProvider => false;
-    bool HasHostReferencesProvider => false;
-    bool HasHostImplementationProvider => false;
-    bool HasHostTypeDefinitionProvider => false;
-    bool HasHostDeclarationProvider => false;
-    bool HasHostHoverProvider => false;
-    bool HasHostDocumentHighlightProvider => false;
     Task<(string FilePath, int Line, int Column)?> RequestDefinitionAsync(int line, int character);
     Task<LspCompletionItem?> ResolveCompletionAsync(LspCompletionItem item, CancellationToken ct = default)
         => Task.FromResult<LspCompletionItem?>(null);
@@ -93,8 +88,6 @@ public interface IEditorLspView : IDisposable
         => Task.FromResult<IReadOnlyList<LspLocation>>([]);
     Task<LspRange?> PrepareRenameAsync(int line, int character, CancellationToken ct = default)
         => Task.FromResult<LspRange?>(null);
-    bool HasHostRenameProvider => false;
-    bool HasHostPrepareRenameProvider => false;
     Task<bool> ExecuteCompletionCommandAsync(LspCompletionCommand command, CancellationToken ct = default)
         => Task.FromResult(false);
     void MoveCompletionSelection(int delta);
