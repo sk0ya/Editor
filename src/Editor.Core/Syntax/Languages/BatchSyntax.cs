@@ -22,130 +22,63 @@ public class BatchSyntax : ILineStateSyntaxLanguage
 
     public LineTokens[] Tokenize(string[] lines) => LineStateTokenizer.TokenizeAll(this, lines);
 
-    public SyntaxToken[] TokenizeLine(string line, ref object state)
+    public SyntaxToken[] TokenizeLine(string line, ref object state) => LineScanner.Run<LineState>(line, ref state, Scan);
+
+    private static void Scan(ref LineScanner s, ref LineState state)
     {
-        var tokens = new List<SyntaxToken>();
-        TokenizeLine(line, tokens);
-        return [.. tokens];
-    }
-
-    private static void TokenizeLine(string line, List<SyntaxToken> tokens)
-    {
-        int i = 0, len = line.Length;
-
-        // Skip leading @
-        if (i < len && line[i] == '@')
+        if (s.More && s.Cur == '@')
         {
-            tokens.Add(new SyntaxToken(i, 1, TokenKind.Operator));
-            i++;
+            s.Add(0, 1, TokenKind.Operator);
+            s.Pos++;
         }
+        s.While(c => c == ' ');
+        if (!s.More) return;
 
-        // Skip whitespace
-        while (i < len && line[i] == ' ') i++;
-        if (i >= len) return;
-
-        // :: comment
-        if (i + 1 < len && line[i] == ':' && line[i + 1] == ':')
+        if (s.Cur == ':')   // :: comment / :label
         {
-            tokens.Add(new SyntaxToken(i, len - i, TokenKind.Comment));
+            s.Rest(s.Peek() == ':' ? TokenKind.Comment : TokenKind.Type);
             return;
         }
 
-        // Label: :labelname
-        if (line[i] == ':')
+        while (s.More)
         {
-            tokens.Add(new SyntaxToken(i, len - i, TokenKind.Type));
-            return;
-        }
-
-        // REM at line start
-        if (i + 2 < len &&
-            char.ToUpperInvariant(line[i]) == 'R' &&
-            char.ToUpperInvariant(line[i + 1]) == 'E' &&
-            char.ToUpperInvariant(line[i + 2]) == 'M' &&
-            (i + 3 >= len || !char.IsLetterOrDigit(line[i + 3])))
-        {
-            tokens.Add(new SyntaxToken(i, len - i, TokenKind.Comment));
-            return;
-        }
-
-        while (i < len)
-        {
-            if (char.IsWhiteSpace(line[i])) { i++; continue; }
-
-            // %variable% or %1 %2 (positional)
-            if (line[i] == '%')
+            int start = s.Pos;
+            if (s.Cur == '%')   // %variable% / %1
             {
-                int start = i++;
-                if (i < len && char.IsDigit(line[i]))
+                s.Pos++;
+                if (s.More && char.IsDigit(s.Cur))
                 {
-                    i++;
-                    tokens.Add(new SyntaxToken(start, i - start, TokenKind.Attribute));
+                    s.Pos++;
+                    s.Emit(start, TokenKind.Attribute);
                 }
                 else
                 {
-                    int end = line.IndexOf('%', i);
-                    i = end >= 0 ? end + 1 : len;
-                    tokens.Add(new SyntaxToken(start, i - start, TokenKind.Attribute));
+                    s.Pos = start;
+                    s.Through("%", start + 1, TokenKind.Attribute);
                 }
                 continue;
             }
 
-            // !variable! (delayed expansion)
-            if (line[i] == '!')
+            if (s.Cur == '!' && s.Line.IndexOf('!', start + 1) >= 0)   // !variable!（遅延展開）
             {
-                int start = i++;
-                int end = line.IndexOf('!', i);
-                if (end >= 0)
+                s.Through("!", start + 1, TokenKind.Attribute);
+                continue;
+            }
+
+            if (s.Quoted("\"", escape: null) || s.Number(leadingDot: false, c => char.IsDigit(c) || c is '.' or 'x'))
+                continue;
+
+            if (s.Word(out start))
+            {
+                if (s.TextFrom(start).Equals("rem", StringComparison.OrdinalIgnoreCase))
                 {
-                    i = end + 1;
-                    tokens.Add(new SyntaxToken(start, i - start, TokenKind.Attribute));
+                    s.Pos = start;
+                    s.Rest(TokenKind.Comment);
                 }
-                else
-                {
-                    i = start + 1; // lone !, skip
-                }
+                else s.Emit(start, LineScanner.Classify(s.TextFrom(start), Keywords));
                 continue;
             }
-
-            // String
-            if (line[i] == '"')
-            {
-                int start = i++;
-                while (i < len && line[i] != '"') i++;
-                if (i < len) i++;
-                tokens.Add(new SyntaxToken(start, i - start, TokenKind.String));
-                continue;
-            }
-
-            // Number
-            if (char.IsDigit(line[i]))
-            {
-                int start = i;
-                while (i < len && (char.IsDigit(line[i]) || line[i] == '.' || line[i] == 'x')) i++;
-                tokens.Add(new SyntaxToken(start, i - start, TokenKind.Number));
-                continue;
-            }
-
-            // Identifier / keyword (also handles inline REM)
-            if (char.IsLetter(line[i]) || line[i] == '_')
-            {
-                int start = i;
-                while (i < len && (char.IsLetterOrDigit(line[i]) || line[i] == '_')) i++;
-                var word = line[start..i];
-
-                if (string.Equals(word, "rem", StringComparison.OrdinalIgnoreCase))
-                {
-                    tokens.Add(new SyntaxToken(start, len - start, TokenKind.Comment));
-                    break;
-                }
-
-                var kind = Keywords.Contains(word) ? TokenKind.Keyword : TokenKind.Identifier;
-                tokens.Add(new SyntaxToken(start, i - start, kind));
-                continue;
-            }
-
-            i++;
+            s.Pos++;
         }
     }
 }

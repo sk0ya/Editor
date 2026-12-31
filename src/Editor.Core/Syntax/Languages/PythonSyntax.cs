@@ -23,117 +23,23 @@ public class PythonSyntax : ILineStateSyntaxLanguage
 
     public LineTokens[] Tokenize(string[] lines) => LineStateTokenizer.TokenizeAll(this, lines);
 
-    public SyntaxToken[] TokenizeLine(string line, ref object state)
-    {
-        var (inTripleDouble, inTripleSingle) = (LineState)state;
-        var tokens = new List<SyntaxToken>();
-        TokenizeLine(line, tokens, ref inTripleDouble, ref inTripleSingle);
-        LineStateTokenizer.Advance(ref state, new LineState(inTripleDouble, inTripleSingle));
-        return [.. tokens];
-    }
+    public SyntaxToken[] TokenizeLine(string line, ref object state) => LineScanner.Run<LineState>(line, ref state, Scan);
 
-    private void TokenizeLine(string line, List<SyntaxToken> tokens,
-        ref bool inTripleDouble, ref bool inTripleSingle)
+    private static void Scan(ref LineScanner s, ref LineState state)
     {
-        int i = 0, len = line.Length;
-
-        while (i < len)
+        var (tripleDouble, tripleSingle) = state;
+        while (s.More)
         {
-            // Triple-quoted string continuation
-            if (inTripleDouble || inTripleSingle)
-            {
-                var closing = inTripleDouble ? "\"\"\"" : "'''";
-                int end = line.IndexOf(closing, i);
-                if (end >= 0)
-                {
-                    tokens.Add(new SyntaxToken(i, end + 3 - i, TokenKind.String));
-                    i = end + 3;
-                    inTripleDouble = inTripleSingle = false;
-                }
-                else
-                {
-                    tokens.Add(new SyntaxToken(i, len - i, TokenKind.String));
-                    i = len;
-                }
+            if (s.Continue("\"\"\"", TokenKind.String, ref tripleDouble) ||
+                s.Continue("'''", TokenKind.String, ref tripleSingle) ||
+                s.LineComment("#") ||
+                s.Open("\"\"\"", "\"\"\"", TokenKind.String, ref tripleDouble) ||
+                s.Open("'''", "'''", TokenKind.String, ref tripleSingle) ||
+                s.Quoted("\"'") || s.Number(leadingDot: false) || s.KeywordOrName(Keywords) ||
+                s.Prefixed('@', c => LineScanner.IsWordPart(c) || c == '.', TokenKind.Attribute))
                 continue;
-            }
-
-            // Comment
-            if (line[i] == '#')
-            {
-                tokens.Add(new SyntaxToken(i, len - i, TokenKind.Comment));
-                break;
-            }
-
-            // Triple strings
-            if (i + 2 < len && line[i] == '"' && line[i + 1] == '"' && line[i + 2] == '"')
-            {
-                int start = i; i += 3;
-                int end = line.IndexOf("\"\"\"", i);
-                if (end >= 0) { i = end + 3; }
-                else { inTripleDouble = true; i = len; }
-                tokens.Add(new SyntaxToken(start, i - start, TokenKind.String));
-                continue;
-            }
-            if (i + 2 < len && line[i] == '\'' && line[i + 1] == '\'' && line[i + 2] == '\'')
-            {
-                int start = i; i += 3;
-                int end = line.IndexOf("'''", i);
-                if (end >= 0) { i = end + 3; }
-                else { inTripleSingle = true; i = len; }
-                tokens.Add(new SyntaxToken(start, i - start, TokenKind.String));
-                continue;
-            }
-
-            // Regular string
-            if (line[i] == '"' || line[i] == '\'')
-            {
-                char quote = line[i];
-                int start = i++;
-                while (i < len && line[i] != quote)
-                {
-                    if (line[i] == '\\') i++;
-                    i++;
-                }
-                if (i < len) i++;
-                tokens.Add(new SyntaxToken(start, i - start, TokenKind.String));
-                continue;
-            }
-
-            // Number
-            if (char.IsDigit(line[i]))
-            {
-                int start = i;
-                while (i < len && (char.IsLetterOrDigit(line[i]) || line[i] == '.' || line[i] == '_'))
-                    i++;
-                tokens.Add(new SyntaxToken(start, i - start, TokenKind.Number));
-                continue;
-            }
-
-            // Identifier/keyword
-            if (char.IsLetter(line[i]) || line[i] == '_')
-            {
-                int start = i;
-                while (i < len && (char.IsLetterOrDigit(line[i]) || line[i] == '_'))
-                    i++;
-                var word = line[start..i];
-                var kind = Keywords.Contains(word) ? TokenKind.Keyword
-                    : SyntaxHeuristics.ClassifyIdentifier(line, start, i);
-                tokens.Add(new SyntaxToken(start, word.Length, kind));
-                continue;
-            }
-
-            // Decorator
-            if (line[i] == '@')
-            {
-                int start = i++;
-                while (i < len && (char.IsLetterOrDigit(line[i]) || line[i] == '_' || line[i] == '.'))
-                    i++;
-                tokens.Add(new SyntaxToken(start, i - start, TokenKind.Attribute));
-                continue;
-            }
-
-            i++;
+            s.Pos++;
         }
+        state = new LineState(tripleDouble, tripleSingle);
     }
 }

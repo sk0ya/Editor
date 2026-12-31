@@ -14,95 +14,37 @@ public class XmlSyntax : ILineStateSyntaxLanguage
 
     public LineTokens[] Tokenize(string[] lines) => LineStateTokenizer.TokenizeAll(this, lines);
 
-    public SyntaxToken[] TokenizeLine(string line, ref object state)
-    {
-        var inComment = ((LineState)state).InComment;
-        var tokens = new List<SyntaxToken>();
-        TokenizeLine(line, tokens, ref inComment);
-        LineStateTokenizer.Advance(ref state, new LineState(inComment));
-        return [.. tokens];
-    }
+    public SyntaxToken[] TokenizeLine(string line, ref object state) => LineScanner.Run<LineState>(line, ref state, Scan);
 
-    private void TokenizeLine(string line, List<SyntaxToken> tokens, ref bool inComment)
+    private static void Scan(ref LineScanner s, ref LineState state)
     {
-        int i = 0, len = line.Length;
-
-        while (i < len)
+        bool comment = state.InComment;
+        while (s.More)
         {
-            if (inComment)
-            {
-                int end = line.IndexOf("-->", i);
-                if (end >= 0)
-                {
-                    tokens.Add(new SyntaxToken(i, end + 3 - i, TokenKind.Comment));
-                    i = end + 3;
-                    inComment = false;
-                }
-                else
-                {
-                    tokens.Add(new SyntaxToken(i, len - i, TokenKind.Comment));
-                    i = len;
-                }
+            if (s.Continue("-->", TokenKind.Comment, ref comment) || s.Open("<!--", "-->", TokenKind.Comment, ref comment))
                 continue;
-            }
 
-            // Comment
-            if (i + 3 < len && line[i] == '<' && line[i + 1] == '!' && line[i + 2] == '-' && line[i + 3] == '-')
+            if (s.Cur == '<')
             {
-                int start = i;
-                int end = line.IndexOf("-->", i + 4);
-                if (end >= 0)
-                {
-                    tokens.Add(new SyntaxToken(start, end + 3 - start, TokenKind.Comment));
-                    i = end + 3;
-                }
-                else
-                {
-                    tokens.Add(new SyntaxToken(start, len - start, TokenKind.Comment));
-                    inComment = true;
-                    i = len;
-                }
-                continue;
-            }
+                s.Pos++;
+                if (s.More && s.Cur == '/') s.Pos++;
+                int name = s.Pos;
+                s.While(c => c is not ('>' or ' ' or '/'));
+                if (s.Pos > name) s.Emit(name, TokenKind.Keyword);
 
-            // Tag
-            if (line[i] == '<')
-            {
-                int start = i++;
-                // Read tag name
-                bool closing = i < len && line[i] == '/';
-                if (closing) i++;
-                int nameStart = i;
-                while (i < len && line[i] != '>' && line[i] != ' ' && line[i] != '/')
-                    i++;
-                if (i > nameStart)
-                    tokens.Add(new SyntaxToken(nameStart, i - nameStart, TokenKind.Keyword));
-
-                // Attributes inside tag
-                while (i < len && line[i] != '>')
+                while (s.More && s.Cur != '>')   // Attributes inside tag
                 {
-                    if (char.IsLetter(line[i]) || line[i] == '_')
+                    int start = s.Pos;
+                    if (char.IsLetter(s.Cur) || s.Cur == '_')
                     {
-                        int attrStart = i;
-                        while (i < len && line[i] != '=' && line[i] != '>' && line[i] != ' ')
-                            i++;
-                        tokens.Add(new SyntaxToken(attrStart, i - attrStart, TokenKind.Attribute));
+                        s.While(c => c is not ('=' or '>' or ' '));
+                        s.Emit(start, TokenKind.Attribute);
                     }
-                    else if (line[i] == '"' || line[i] == '\'')
-                    {
-                        char q = line[i];
-                        int sStart = i++;
-                        while (i < len && line[i] != q) i++;
-                        if (i < len) i++;
-                        tokens.Add(new SyntaxToken(sStart, i - sStart, TokenKind.String));
-                    }
-                    else i++;
+                    else if (!s.Quoted("\"'", escape: null)) s.Pos++;
                 }
-                if (i < len) i++; // skip >
-                continue;
             }
-
-            i++;
+            s.Pos++;
         }
+        state = new LineState(comment);
     }
 }

@@ -31,190 +31,74 @@ public class RustSyntax : ILineStateSyntaxLanguage
 
     public LineTokens[] Tokenize(string[] lines) => LineStateTokenizer.TokenizeAll(this, lines);
 
-    public SyntaxToken[] TokenizeLine(string line, ref object state)
+    public SyntaxToken[] TokenizeLine(string line, ref object state) => LineScanner.Run<LineState>(line, ref state, Scan);
+
+    private static void Scan(ref LineScanner s, ref LineState state)
     {
-        var inBlockComment = ((LineState)state).InBlockComment;
-        var tokens = new List<SyntaxToken>();
-        TokenizeLine(line, tokens, ref inBlockComment);
-        LineStateTokenizer.Advance(ref state, new LineState(inBlockComment));
-        return [.. tokens];
+        bool block = state.InBlockComment;
+        while (s.More)
+        {
+            if (s.Continue("*/", TokenKind.Comment, ref block) ||
+                s.LineComment("//") || s.Open("/*", "*/", TokenKind.Comment, ref block) ||
+                Attribute(ref s) || RawString(ref s) || s.Quoted("\"") || LifetimeOrChar(ref s))
+                continue;
+
+            // 0x・0b・0o の後ろは小数点を含まない（0x1f.count_ones()）
+            bool radix = s.Cur == '0' && s.Peek() is 'x' or 'X' or 'b' or 'B' or 'o' or 'O';
+            if (s.Number(leadingDot: false, radix ? LineScanner.IsWordPart : null)) continue;
+
+            if (s.Word(out int start))
+            {
+                if (s.More && s.Cur == '!')   // Macro call: name!
+                {
+                    s.Pos++;
+                    s.Emit(start, TokenKind.Attribute);
+                }
+                else
+                {
+                    s.Emit(start, LineScanner.Classify(s.TextFrom(start), Keywords, Types));
+                }
+                continue;
+            }
+            s.Pos++;
+        }
+        state = new LineState(block);
     }
 
-    private static void TokenizeLine(string line, List<SyntaxToken> tokens, ref bool inBlockComment)
+    /// <summary><c>#[...]</c> / <c>#![...]</c></summary>
+    private static bool Attribute(ref LineScanner s)
     {
-        int i = 0, len = line.Length;
+        if (s.Cur != '#') return false;
+        int open = s.Line.IndexOf('[', s.Pos);
+        int close = open >= 0 ? s.Line.IndexOf(']', open) : -1;
+        if (close < 0) return false;
+        int start = s.Pos;
+        s.Pos = close + 1;
+        s.Emit(start, TokenKind.Attribute);
+        return true;
+    }
 
-        while (i < len)
-        {
-            if (inBlockComment)
-            {
-                int end = line.IndexOf("*/", i);
-                if (end >= 0)
-                {
-                    tokens.Add(new SyntaxToken(i, end + 2 - i, TokenKind.Comment));
-                    i = end + 2;
-                    inBlockComment = false;
-                }
-                else
-                {
-                    tokens.Add(new SyntaxToken(i, len - i, TokenKind.Comment));
-                    i = len;
-                }
-                continue;
-            }
+    /// <summary><c>r"..."</c> / <c>r#"..."#</c></summary>
+    private static bool RawString(ref LineScanner s)
+    {
+        if (s.Cur != 'r') return false;
+        int hashes = 0;
+        while (s.Peek(1 + hashes) == '#') hashes++;
+        if (s.Peek(1 + hashes) != '"') return false;
+        s.Through("\"" + new string('#', hashes), s.Pos + hashes + 2, TokenKind.String);
+        return true;
+    }
 
-            // Line comment (// //! ///)
-            if (i + 1 < len && line[i] == '/' && line[i + 1] == '/')
-            {
-                tokens.Add(new SyntaxToken(i, len - i, TokenKind.Comment));
-                break;
-            }
-
-            // Block comment
-            if (i + 1 < len && line[i] == '/' && line[i + 1] == '*')
-            {
-                int end = line.IndexOf("*/", i + 2);
-                if (end >= 0)
-                {
-                    tokens.Add(new SyntaxToken(i, end + 2 - i, TokenKind.Comment));
-                    i = end + 2;
-                }
-                else
-                {
-                    tokens.Add(new SyntaxToken(i, len - i, TokenKind.Comment));
-                    inBlockComment = true;
-                    break;
-                }
-                continue;
-            }
-
-            // Attribute: #[...] or #![...]
-            if (line[i] == '#')
-            {
-                int start = i;
-                int bracketOpen = line.IndexOf('[', i);
-                if (bracketOpen >= 0)
-                {
-                    int bracketClose = line.IndexOf(']', bracketOpen);
-                    if (bracketClose >= 0)
-                    {
-                        tokens.Add(new SyntaxToken(start, bracketClose + 1 - start, TokenKind.Attribute));
-                        i = bracketClose + 1;
-                        continue;
-                    }
-                }
-                i++;
-                continue;
-            }
-
-            // Raw string: r#"..."# or r"..."
-            if (line[i] == 'r' && i + 1 < len && (line[i + 1] == '"' || line[i + 1] == '#'))
-            {
-                int start = i++;
-                int hashes = 0;
-                while (i < len && line[i] == '#') { hashes++; i++; }
-                if (i < len && line[i] == '"')
-                {
-                    i++;
-                    string closing = "\"" + new string('#', hashes);
-                    int end = line.IndexOf(closing, i, StringComparison.Ordinal);
-                    if (end >= 0) i = end + closing.Length;
-                    else i = len;
-                    tokens.Add(new SyntaxToken(start, i - start, TokenKind.String));
-                    continue;
-                }
-                i = start; // not a raw string, fall through
-            }
-
-            // String
-            if (line[i] == '"')
-            {
-                int start = i++;
-                while (i < len && line[i] != '"')
-                {
-                    if (line[i] == '\\') i++;
-                    i++;
-                }
-                if (i < len) i++;
-                tokens.Add(new SyntaxToken(start, i - start, TokenKind.String));
-                continue;
-            }
-
-            // Lifetime or char literal
-            if (line[i] == '\'')
-            {
-                int start = i++;
-                if (i < len && (char.IsLetter(line[i]) || line[i] == '_'))
-                {
-                    // Could be lifetime 'a or char 'a'
-                    while (i < len && (char.IsLetterOrDigit(line[i]) || line[i] == '_')) i++;
-                    if (i < len && line[i] == '\'')
-                    {
-                        // Char literal: 'a'
-                        i++;
-                        tokens.Add(new SyntaxToken(start, i - start, TokenKind.String));
-                    }
-                    else
-                    {
-                        // Lifetime: 'a 'static
-                        tokens.Add(new SyntaxToken(start, i - start, TokenKind.Attribute));
-                    }
-                    continue;
-                }
-                // Other char literal: '\n', ' ', etc.
-                while (i < len && line[i] != '\'')
-                {
-                    if (line[i] == '\\') i++;
-                    i++;
-                }
-                if (i < len) i++;
-                tokens.Add(new SyntaxToken(start, i - start, TokenKind.String));
-                continue;
-            }
-
-            // Number: decimal, 0x hex, 0b binary, 0o octal
-            if (char.IsDigit(line[i]))
-            {
-                int start = i;
-                if (line[i] == '0' && i + 1 < len &&
-                    (line[i + 1] == 'x' || line[i + 1] == 'X' ||
-                     line[i + 1] == 'b' || line[i + 1] == 'B' ||
-                     line[i + 1] == 'o' || line[i + 1] == 'O'))
-                {
-                    i += 2;
-                    while (i < len && (char.IsLetterOrDigit(line[i]) || line[i] == '_')) i++;
-                }
-                else
-                {
-                    while (i < len && (char.IsLetterOrDigit(line[i]) || line[i] == '.' || line[i] == '_')) i++;
-                }
-                tokens.Add(new SyntaxToken(start, i - start, TokenKind.Number));
-                continue;
-            }
-
-            // Identifier / keyword / type / macro
-            if (char.IsLetter(line[i]) || line[i] == '_')
-            {
-                int start = i;
-                while (i < len && (char.IsLetterOrDigit(line[i]) || line[i] == '_')) i++;
-                var word = line[start..i];
-
-                // Macro call: name!
-                if (i < len && line[i] == '!')
-                {
-                    i++;
-                    tokens.Add(new SyntaxToken(start, i - start, TokenKind.Attribute));
-                    continue;
-                }
-
-                TokenKind kind = Keywords.Contains(word) ? TokenKind.Keyword
-                               : Types.Contains(word)    ? TokenKind.Type
-                               : TokenKind.Identifier;
-                tokens.Add(new SyntaxToken(start, i - start, kind));
-                continue;
-            }
-
-            i++;
-        }
+    /// <summary>ライフタイム <c>'a</c> か、文字 <c>'a'</c>・<c>'\n'</c>。</summary>
+    private static bool LifetimeOrChar(ref LineScanner s)
+    {
+        if (s.Cur != '\'') return false;
+        if (!char.IsLetter(s.Peek()) && s.Peek() != '_') return s.Quoted("'");
+        int start = s.Pos++;
+        s.While(LineScanner.IsWordPart);
+        bool isChar = s.More && s.Cur == '\'';
+        if (isChar) s.Pos++;
+        s.Emit(start, isChar ? TokenKind.String : TokenKind.Attribute);
+        return true;
     }
 }

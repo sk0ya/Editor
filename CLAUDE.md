@@ -498,7 +498,7 @@ does not compute diffs or pair lines — it only offers what a host needs to dra
 
 ## Adding Syntax Highlighting for a New Language
 
-Implement `ISyntaxLanguage` (in `Editor.Core.Syntax`) and register the instance in the array inside `SyntaxEngine`. The interface requires `Name`, `Extensions`, and `Tokenize(string[] lines) → LineTokens[]`. Available `TokenKind` values: `Text`, `Keyword`, `Type`, `String`, `Comment`, `Number`, `Operator`, `Preprocessor`, `Identifier`, `Attribute`.
+Implement `ILineStateSyntaxLanguage` (in `Editor.Core.Syntax`) and register the type in `SyntaxLanguageRegistry`. Write only what is specific to the language: a `LineState` record struct for what carries over to the next line (block comment, multi-line string…) and a `Scan(ref LineScanner s, ref LineState state)` that is passed to `LineScanner.Run`. `LineScanner` owns the reading itself — `LineComment`, `Continue`/`Open` (ranges that may span lines), `Quoted`, `Number`, `KeywordOrName`… each returns true when it consumed a token. `GoSyntax` is the shortest complete example. Don't hand-write another `IndexOf("*/")` loop.
 
 ## Filetype Edit Assists (smart Enter/Tab)
 

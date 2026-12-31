@@ -17,141 +17,70 @@ public class YamlSyntax : ILineStateSyntaxLanguage
 
     public LineTokens[] Tokenize(string[] lines) => LineStateTokenizer.TokenizeAll(this, lines);
 
-    public SyntaxToken[] TokenizeLine(string line, ref object state)
+    public SyntaxToken[] TokenizeLine(string line, ref object state) => LineScanner.Run<LineState>(line, ref state, Scan);
+
+    private static void Scan(ref LineScanner s, ref LineState state)
     {
-        var tokens = new List<SyntaxToken>();
-        TokenizeLine(line, tokens);
-        return [.. tokens];
-    }
+        s.While(c => c == ' ');
+        if (!s.More) return;
 
-    private static void TokenizeLine(string line, List<SyntaxToken> tokens)
-    {
-        int i = 0, len = line.Length;
-
-        // Skip indentation
-        while (i < len && line[i] == ' ') i++;
-        if (i >= len) return;
-
-        // Document markers: --- or ...
-        if (i + 2 < len && ((line[i] == '-' && line[i + 1] == '-' && line[i + 2] == '-') ||
-                             (line[i] == '.' && line[i + 1] == '.' && line[i + 2] == '.')))
+        if (s.At("---") || s.At("..."))   // Document markers
         {
-            tokens.Add(new SyntaxToken(i, len - i, TokenKind.Operator));
+            s.Rest(TokenKind.Operator);
             return;
         }
 
-        // List item marker: - (not ---)
-        if (line[i] == '-' && (i + 1 >= len || line[i + 1] == ' '))
+        if (s.Cur == '-' && (s.Pos + 1 >= s.Line.Length || s.Peek() == ' '))   // List item marker
         {
-            tokens.Add(new SyntaxToken(i, 1, TokenKind.Type));
-            i++;
-            while (i < len && line[i] == ' ') i++;
+            s.Add(s.Pos++, 1, TokenKind.Type);
+            s.While(c => c == ' ');
         }
 
-        while (i < len)
+        while (s.More)
         {
-            if (char.IsWhiteSpace(line[i])) { i++; continue; }
+            if (s.LineComment("#") ||
+                s.Prefixed('&', NotSpace, TokenKind.Attribute) ||   // Anchor
+                s.Prefixed('*', NotSpace, TokenKind.Attribute) ||   // Alias
+                s.Prefixed('!', NotSpace, TokenKind.Attribute))     // Tag: !!type / !tag
+                continue;
 
-            // Comment
-            if (line[i] == '#')
+            bool atEnd = s.Pos + 1 >= s.Line.Length;
+            if (s.Cur is '|' or '>' && (atEnd || char.IsWhiteSpace(s.Peek())))   // Block scalar indicators
             {
-                tokens.Add(new SyntaxToken(i, len - i, TokenKind.Comment));
-                break;
-            }
-
-            // Anchor: &name
-            if (line[i] == '&')
-            {
-                int start = i++;
-                while (i < len && !char.IsWhiteSpace(line[i])) i++;
-                tokens.Add(new SyntaxToken(start, i - start, TokenKind.Attribute));
+                s.Add(s.Pos++, 1, TokenKind.Operator);
                 continue;
             }
 
-            // Alias: *name
-            if (line[i] == '*')
+            if (s.SkipQuoted("\"", '\\', out int start) || s.SkipQuoted("'", null, out start))
             {
-                int start = i++;
-                while (i < len && !char.IsWhiteSpace(line[i])) i++;
-                tokens.Add(new SyntaxToken(start, i - start, TokenKind.Attribute));
+                int length = s.Pos - start;
+                s.While(c => c == ' ');
+                s.Add(start, length, AtKeyColon(ref s) ? TokenKind.Identifier : TokenKind.String);
                 continue;
             }
 
-            // Tag: !!type or !tag
-            if (line[i] == '!')
+            if (char.IsDigit(s.Cur) || (s.Cur is '-' or '+' && char.IsDigit(s.Peek())))
             {
-                int start = i++;
-                if (i < len && line[i] == '!') i++;
-                while (i < len && !char.IsWhiteSpace(line[i])) i++;
-                tokens.Add(new SyntaxToken(start, i - start, TokenKind.Attribute));
+                s.While(c => LineScanner.IsWordPart(c) || c is '.' or '-' or ':' or '+');
+                s.Emit(start, TokenKind.Number);
                 continue;
             }
 
-            // Block scalar indicators: | >
-            if ((line[i] == '|' || line[i] == '>') && (i + 1 >= len || char.IsWhiteSpace(line[i + 1])))
+            // Bare key or value: ':'（後ろが空白か行末ならキー）か '#' の手前まで
+            if (char.IsLetter(s.Cur) || s.Cur == '_')
             {
-                tokens.Add(new SyntaxToken(i, 1, TokenKind.Operator));
-                i++;
+                s.While(c => c is not (':' or '#'));
+                var word = s.TextFrom(start).TrimEnd(' ');
+                s.Add(start, word.Length, AtKeyColon(ref s) ? TokenKind.Identifier
+                    : BoolNull.Contains(word.Trim()) ? TokenKind.Keyword : TokenKind.Text);
                 continue;
             }
-
-            // Quoted string (key or value)
-            if (line[i] == '"' || line[i] == '\'')
-            {
-                char q = line[i];
-                int start = i++;
-                while (i < len && line[i] != q) { if (line[i] == '\\' && q == '"') i++; i++; }
-                if (i < len) i++;
-                int end = i;
-
-                // Check if key (followed by ':')
-                while (i < len && line[i] == ' ') i++;
-                bool isKey = i < len && line[i] == ':' && (i + 1 >= len || line[i + 1] == ' ' || i + 1 == len);
-                tokens.Add(new SyntaxToken(start, end - start, isKey ? TokenKind.Identifier : TokenKind.String));
-                continue;
-            }
-
-            // Number
-            if (char.IsDigit(line[i]) ||
-                ((line[i] == '-' || line[i] == '+') && i + 1 < len && char.IsDigit(line[i + 1])))
-            {
-                int start = i;
-                while (i < len && (char.IsLetterOrDigit(line[i]) || line[i] == '.' || line[i] == '_' ||
-                                   line[i] == '-' || line[i] == ':' || line[i] == '+'))
-                    i++;
-                tokens.Add(new SyntaxToken(start, i - start, TokenKind.Number));
-                continue;
-            }
-
-            // Bare identifier (key or keyword/value)
-            if (char.IsLetter(line[i]) || line[i] == '_')
-            {
-                int start = i;
-                // Consume until ':' (with space/eol) or end of meaningful content
-                while (i < len && line[i] != ':' && line[i] != '#') i++;
-
-                int wordEnd = i;
-                // Trim trailing spaces from word
-                while (wordEnd > start && line[wordEnd - 1] == ' ') wordEnd--;
-
-                // Check if this is a key: followed by ':' then space or eol
-                bool isKey = i < len && line[i] == ':' && (i + 1 >= len || line[i + 1] == ' ');
-
-                var word = line[start..wordEnd];
-                TokenKind kind;
-                if (isKey)
-                    kind = TokenKind.Identifier;
-                else if (BoolNull.Contains(word.Trim()))
-                    kind = TokenKind.Keyword;
-                else
-                    kind = TokenKind.Text;
-
-                if (wordEnd > start)
-                    tokens.Add(new SyntaxToken(start, wordEnd - start, kind));
-                continue;
-            }
-
-            i++;
+            s.Pos++;
         }
     }
+
+    private static bool NotSpace(char c) => !char.IsWhiteSpace(c);
+
+    private static bool AtKeyColon(ref LineScanner s) =>
+        s.More && s.Cur == ':' && (s.Pos + 1 >= s.Line.Length || s.Peek() == ' ');
 }

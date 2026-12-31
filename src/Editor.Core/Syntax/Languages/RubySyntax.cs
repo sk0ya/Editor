@@ -25,111 +25,60 @@ public class RubySyntax : ILineStateSyntaxLanguage
 
     public LineTokens[] Tokenize(string[] lines) => LineStateTokenizer.TokenizeAll(this, lines);
 
-    public SyntaxToken[] TokenizeLine(string line, ref object state)
-    {
-        var tokens = new List<SyntaxToken>();
+    public SyntaxToken[] TokenizeLine(string line, ref object state) => LineScanner.Run<LineState>(line, ref state, Scan);
 
-        if (((LineState)state).InBlockComment)
+    private static void Scan(ref LineScanner s, ref LineState state)
+    {
+        bool begins = s.Line.TrimEnd() == "=begin";
+        if (state.InBlockComment || begins)
         {
-            tokens.Add(new SyntaxToken(0, line.Length, TokenKind.Comment));
-            if (line.TrimEnd() == "=end") LineStateTokenizer.Advance(ref state, new LineState(false));
-            return [.. tokens];
-        }
-        if (line.TrimEnd() == "=begin")
-        {
-            tokens.Add(new SyntaxToken(0, line.Length, TokenKind.Comment));
-            LineStateTokenizer.Advance(ref state, new LineState(true));
-            return [.. tokens];
+            s.Rest(TokenKind.Comment);
+            state = new LineState(begins || s.Line.TrimEnd() != "=end");
+            return;
         }
 
-        TokenizeLine(line, tokens);
-        return [.. tokens];
-    }
-
-    private static void TokenizeLine(string line, List<SyntaxToken> tokens)
-    {
-        int i = 0, len = line.Length;
-
-        while (i < len)
+        while (s.More)
         {
-            char c = line[i];
+            if (s.LineComment("#") || s.Quoted("\"'`")) continue;
 
-            // Comment
-            if (c == '#')
-            {
-                tokens.Add(new SyntaxToken(i, len - i, TokenKind.Comment));
-                break;
-            }
-
-            // String / backtick shell literal
-            if (c == '"' || c == '\'' || c == '`')
-            {
-                int start = i++;
-                while (i < len && line[i] != c) { if (line[i] == '\\') i++; i++; }
-                if (i < len) i++;
-                tokens.Add(new SyntaxToken(start, i - start, TokenKind.String));
-                continue;
-            }
-
+            int start = s.Pos;
             // %w[...] / %i[...] literal arrays (kept as a single string-colored token)
-            if (c == '%' && i + 2 < len && (line[i + 1] is 'w' or 'i' or 'W' or 'I') && IsOpenDelim(line[i + 2]))
+            if (s.Cur == '%' && s.Peek() is 'w' or 'i' or 'W' or 'I' && s.Peek(2) is '[' or '(' or '{' or '<')
             {
-                int start = i;
-                char close = CloseDelim(line[i + 2]);
-                i += 3;
-                while (i < len && line[i] != close) i++;
-                if (i < len) i++;
-                tokens.Add(new SyntaxToken(start, i - start, TokenKind.String));
+                s.Through(s.Peek(2) switch { '[' => "]", '(' => ")", '{' => "}", _ => ">" }, start + 3, TokenKind.String);
                 continue;
             }
 
-            // Symbol :name — require an identifier/quote after ':' and not a "::" or "? :" context
-            if (c == ':' && i + 1 < len && (char.IsLetter(line[i + 1]) || line[i + 1] == '_') && (i == 0 || line[i - 1] != ':'))
+            // Symbol :name — not a "::" or "? :" context
+            if (s.Cur == ':' && (char.IsLetter(s.Peek()) || s.Peek() == '_') && (start == 0 || s.Line[start - 1] != ':'))
             {
-                int start = i++;
-                while (i < len && (char.IsLetterOrDigit(line[i]) || line[i] == '_')) i++;
-                if (i < len && (line[i] == '?' || line[i] == '!' || line[i] == '=')) i++;
-                tokens.Add(new SyntaxToken(start, i - start, TokenKind.String));
+                s.Pos++;
+                s.While(LineScanner.IsWordPart);
+                if (s.More && s.Cur is '?' or '!' or '=') s.Pos++;
+                s.Emit(start, TokenKind.String);
                 continue;
             }
 
-            // Instance/class variable @foo / @@foo, global $foo
-            if (c == '@' || c == '$')
+            if (s.Cur is '@' or '$')   // @foo / @@foo / $foo
             {
-                int start = i++;
-                if (i < len && line[i] == '@') i++;
-                while (i < len && (char.IsLetterOrDigit(line[i]) || line[i] == '_')) i++;
-                tokens.Add(new SyntaxToken(start, i - start, TokenKind.Identifier));
+                s.Pos += s.Peek() == '@' ? 2 : 1;
+                s.While(LineScanner.IsWordPart);
+                s.Emit(start, TokenKind.Identifier);
                 continue;
             }
 
-            // Number
-            if (char.IsDigit(c))
-            {
-                int start = i;
-                while (i < len && (char.IsLetterOrDigit(line[i]) || line[i] == '.' || line[i] == '_')) i++;
-                tokens.Add(new SyntaxToken(start, i - start, TokenKind.Number));
-                continue;
-            }
+            if (s.Number(leadingDot: false)) continue;
 
-            // Identifier / keyword / constant
-            if (char.IsLetter(c) || c == '_')
+            if (s.Word(out start))
             {
-                int start = i;
-                while (i < len && (char.IsLetterOrDigit(line[i]) || line[i] == '_')) i++;
-                if (i < len && (line[i] == '?' || line[i] == '!')) i++;
-                var word = line[start..i];
-                var kind = Keywords.Contains(word) ? TokenKind.Keyword
+                if (s.More && s.Cur is '?' or '!') s.Pos++;
+                var word = s.TextFrom(start);
+                s.Emit(start, Keywords.Contains(word) ? TokenKind.Keyword
                     : char.IsUpper(word[0]) ? TokenKind.Type
-                    : SyntaxHeuristics.ClassifyIdentifier(line, start, start + word.Length);
-                tokens.Add(new SyntaxToken(start, word.Length, kind));
+                    : SyntaxHeuristics.ClassifyIdentifier(s.Line, start, s.Pos));
                 continue;
             }
-
-            i++;
+            s.Pos++;
         }
     }
-
-    private static bool IsOpenDelim(char c) => c is '[' or '(' or '{' or '<';
-    private static char CloseDelim(char c) => c switch { '[' => ']', '(' => ')', '{' => '}', '<' => '>', _ => c };
 }

@@ -30,113 +30,28 @@ public class SqlSyntax : ILineStateSyntaxLanguage
 
     public LineTokens[] Tokenize(string[] lines) => LineStateTokenizer.TokenizeAll(this, lines);
 
-    public SyntaxToken[] TokenizeLine(string line, ref object state)
-    {
-        var inBlockComment = ((LineState)state).InBlockComment;
-        var tokens = new List<SyntaxToken>();
-        TokenizeLine(line, tokens, ref inBlockComment);
-        LineStateTokenizer.Advance(ref state, new LineState(inBlockComment));
-        return [.. tokens];
-    }
+    public SyntaxToken[] TokenizeLine(string line, ref object state) => LineScanner.Run<LineState>(line, ref state, Scan);
 
-    private static void TokenizeLine(string line, List<SyntaxToken> tokens, ref bool inBlockComment)
+    private static void Scan(ref LineScanner s, ref LineState state)
     {
-        int i = 0, len = line.Length;
-
-        while (i < len)
+        bool block = state.InBlockComment;
+        while (s.More)
         {
-            if (inBlockComment)
+            if (s.Continue("*/", TokenKind.Comment, ref block) ||
+                s.LineComment("--") || s.Open("/*", "*/", TokenKind.Comment, ref block) || s.QuotedDoubling("'"))
+                continue;
+
+            if (s.Cur is '`' or '[')   // `ident` / [ident]
             {
-                int end = line.IndexOf("*/", i, StringComparison.Ordinal);
-                if (end >= 0)
-                {
-                    tokens.Add(new SyntaxToken(i, end + 2 - i, TokenKind.Comment));
-                    i = end + 2;
-                    inBlockComment = false;
-                }
-                else
-                {
-                    tokens.Add(new SyntaxToken(i, len - i, TokenKind.Comment));
-                    i = len;
-                }
+                s.Through(s.Cur == '`' ? "`" : "]", s.Pos + 1, TokenKind.Identifier);
                 continue;
             }
 
-            // Line comment: --
-            if (i + 1 < len && line[i] == '-' && line[i + 1] == '-')
-            {
-                tokens.Add(new SyntaxToken(i, len - i, TokenKind.Comment));
-                break;
-            }
-
-            // Block comment: /* */
-            if (i + 1 < len && line[i] == '/' && line[i + 1] == '*')
-            {
-                int end = line.IndexOf("*/", i + 2, StringComparison.Ordinal);
-                if (end >= 0)
-                {
-                    tokens.Add(new SyntaxToken(i, end + 2 - i, TokenKind.Comment));
-                    i = end + 2;
-                }
-                else
-                {
-                    tokens.Add(new SyntaxToken(i, len - i, TokenKind.Comment));
-                    inBlockComment = true;
-                    break;
-                }
+            if (s.Number(part: c => char.IsDigit(c) || c is '.' or 'e' or 'E' or '+' or '-') ||
+                s.KeywordOrIdentifier(Keywords))
                 continue;
-            }
-
-            if (char.IsWhiteSpace(line[i])) { i++; continue; }
-
-            // String: '...'
-            if (line[i] == '\'')
-            {
-                int start = i++;
-                while (i < len && !(line[i] == '\'' && (i + 1 >= len || line[i + 1] != '\'')))
-                {
-                    if (line[i] == '\'' && i + 1 < len && line[i + 1] == '\'') i++; // escaped ''
-                    i++;
-                }
-                if (i < len) i++;
-                tokens.Add(new SyntaxToken(start, i - start, TokenKind.String));
-                continue;
-            }
-
-            // Quoted identifier: `ident` or [ident]
-            if (line[i] == '`' || line[i] == '[')
-            {
-                char close = line[i] == '`' ? '`' : ']';
-                int start = i++;
-                while (i < len && line[i] != close) i++;
-                if (i < len) i++;
-                tokens.Add(new SyntaxToken(start, i - start, TokenKind.Identifier));
-                continue;
-            }
-
-            // Number
-            if (char.IsDigit(line[i]) || (line[i] == '.' && i + 1 < len && char.IsDigit(line[i + 1])))
-            {
-                int start = i;
-                while (i < len && (char.IsDigit(line[i]) || line[i] == '.' || line[i] == 'e' ||
-                                   line[i] == 'E' || line[i] == '+' || line[i] == '-'))
-                    i++;
-                tokens.Add(new SyntaxToken(start, i - start, TokenKind.Number));
-                continue;
-            }
-
-            // Identifier / keyword
-            if (char.IsLetter(line[i]) || line[i] == '_')
-            {
-                int start = i;
-                while (i < len && (char.IsLetterOrDigit(line[i]) || line[i] == '_')) i++;
-                var word = line[start..i];
-                var kind = Keywords.Contains(word) ? TokenKind.Keyword : TokenKind.Identifier;
-                tokens.Add(new SyntaxToken(start, i - start, kind));
-                continue;
-            }
-
-            i++;
+            s.Pos++;
         }
+        state = new LineState(block);
     }
 }

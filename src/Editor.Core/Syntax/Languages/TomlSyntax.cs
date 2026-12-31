@@ -12,132 +12,51 @@ public class TomlSyntax : ILineStateSyntaxLanguage
 
     public LineTokens[] Tokenize(string[] lines) => LineStateTokenizer.TokenizeAll(this, lines);
 
-    public SyntaxToken[] TokenizeLine(string line, ref object state)
-    {
-        var (inMultiLineDouble, inMultiLineSingle) = (LineState)state;
-        var tokens = new List<SyntaxToken>();
-        TokenizeLine(line, tokens, ref inMultiLineDouble, ref inMultiLineSingle);
-        LineStateTokenizer.Advance(ref state, new LineState(inMultiLineDouble, inMultiLineSingle));
-        return [.. tokens];
-    }
+    public SyntaxToken[] TokenizeLine(string line, ref object state) => LineScanner.Run<LineState>(line, ref state, Scan);
 
-    private static void TokenizeLine(string line, List<SyntaxToken> tokens,
-        ref bool inMultiLineDouble, ref bool inMultiLineSingle)
+    private static void Scan(ref LineScanner s, ref LineState state)
     {
-        int i = 0, len = line.Length;
+        var (multiDouble, multiSingle) = state;
+        if (s.Continue("\"\"\"", TokenKind.String, ref multiDouble) ||
+            s.Continue("'''", TokenKind.String, ref multiSingle))
+            state = new LineState(multiDouble, multiSingle);
 
-        // Multi-line string continuation
-        if (inMultiLineDouble || inMultiLineSingle)
+        s.While(char.IsWhiteSpace);
+
+        // Section header: [table] or [[array]]（後ろのコメントは下で拾う）
+        if (s.More && s.Cur == '[')
         {
-            string closing = inMultiLineDouble ? "\"\"\"" : "'''";
-            int end = line.IndexOf(closing, i, StringComparison.Ordinal);
-            if (end >= 0)
-            {
-                tokens.Add(new SyntaxToken(0, end + 3, TokenKind.String));
-                i = end + 3;
-                inMultiLineDouble = inMultiLineSingle = false;
-            }
-            else
-            {
-                tokens.Add(new SyntaxToken(0, len, TokenKind.String));
-                return;
-            }
+            string close = s.Peek() == '[' ? "]]" : "]";
+            s.Through(close, s.Pos + close.Length, TokenKind.Keyword);
         }
 
-        // Skip leading whitespace
-        while (i < len && char.IsWhiteSpace(line[i])) i++;
-        if (i >= len) return;
-
-        // Section header: [table] or [[array]]
-        if (line[i] == '[')
+        while (s.More)
         {
-            string marker = i + 1 < len && line[i + 1] == '[' ? "]]" : "]";
-            int close = line.IndexOf(marker, i + marker.Length, StringComparison.Ordinal);
-            int headerEnd = close >= 0 ? close + marker.Length : len;
-            tokens.Add(new SyntaxToken(i, headerEnd - i, TokenKind.Keyword));
-            i = headerEnd;
-            // Fall through to handle inline comment
-        }
-
-        while (i < len)
-        {
-            if (char.IsWhiteSpace(line[i])) { i++; continue; }
-
-            // Comment
-            if (line[i] == '#')
-            {
-                tokens.Add(new SyntaxToken(i, len - i, TokenKind.Comment));
-                break;
-            }
-
-            // Multi-line basic string: """
-            if (i + 2 < len && line[i] == '"' && line[i + 1] == '"' && line[i + 2] == '"')
-            {
-                int start = i; i += 3;
-                int end = line.IndexOf("\"\"\"", i, StringComparison.Ordinal);
-                if (end >= 0) { i = end + 3; }
-                else { inMultiLineDouble = true; i = len; }
-                tokens.Add(new SyntaxToken(start, i - start, TokenKind.String));
+            if (s.LineComment("#") ||
+                s.Open("\"\"\"", "\"\"\"", TokenKind.String, ref multiDouble) ||
+                s.Open("'''", "'''", TokenKind.String, ref multiSingle) ||
+                s.Quoted("\"") || s.Quoted("'", escape: null))
                 continue;
-            }
 
-            // Multi-line literal string: '''
-            if (i + 2 < len && line[i] == '\'' && line[i + 1] == '\'' && line[i + 2] == '\'')
-            {
-                int start = i; i += 3;
-                int end = line.IndexOf("'''", i, StringComparison.Ordinal);
-                if (end >= 0) { i = end + 3; }
-                else { inMultiLineSingle = true; i = len; }
-                tokens.Add(new SyntaxToken(start, i - start, TokenKind.String));
-                continue;
-            }
-
-            // String
-            if (line[i] == '"' || line[i] == '\'')
-            {
-                char q = line[i];
-                int start = i++;
-                while (i < len && line[i] != q) { if (line[i] == '\\' && q == '"') i++; i++; }
-                if (i < len) i++;
-                tokens.Add(new SyntaxToken(start, i - start, TokenKind.String));
-                continue;
-            }
-
+            int start = s.Pos;
             // Number (including dates: 2023-01-01, times: 12:00:00)
-            if (char.IsDigit(line[i]) ||
-                ((line[i] == '-' || line[i] == '+') && i + 1 < len && char.IsDigit(line[i + 1])))
+            if (char.IsDigit(s.Cur) || (s.Cur is '-' or '+' && char.IsDigit(s.Peek())))
             {
-                int start = i;
-                while (i < len && (char.IsDigit(line[i]) || line[i] == '.' || line[i] == '_' ||
-                                   line[i] == '-' || line[i] == ':' || line[i] == 'T' ||
-                                   line[i] == 'Z' || line[i] == 'e' || line[i] == 'E' ||
-                                   line[i] == '+' || line[i] == 'x' || line[i] == 'o' || line[i] == 'b'))
-                    i++;
-                tokens.Add(new SyntaxToken(start, i - start, TokenKind.Number));
+                s.While(c => char.IsDigit(c) ||
+                    c is '.' or '_' or '-' or ':' or 'T' or 'Z' or 'e' or 'E' or '+' or 'x' or 'o' or 'b');
+                s.Emit(start, TokenKind.Number);
                 continue;
             }
 
-            // Identifier (key or boolean)
-            if (char.IsLetter(line[i]) || line[i] == '_')
+            if (s.Word(out start, LineScanner.IsDashedWordPart))
             {
-                int start = i;
-                while (i < len && (char.IsLetterOrDigit(line[i]) || line[i] == '_' || line[i] == '-')) i++;
-                var word = line[start..i];
-
-                TokenKind kind;
-                if (word is "true" or "false" or "nan" or "inf")
-                    kind = TokenKind.Keyword;
-                else
-                {
-                    int j = i;
-                    while (j < len && line[j] == ' ') j++;
-                    kind = (j < len && line[j] == '=') ? TokenKind.Identifier : TokenKind.Text;
-                }
-                tokens.Add(new SyntaxToken(start, i - start, kind));
+                bool isKey = s.Line.AsSpan(s.Pos).TrimStart(' ').StartsWith("=");
+                s.Emit(start, s.TextFrom(start) is "true" or "false" or "nan" or "inf" ? TokenKind.Keyword
+                    : isKey ? TokenKind.Identifier : TokenKind.Text);
                 continue;
             }
-
-            i++;
+            s.Pos++;
         }
+        state = new LineState(multiDouble, multiSingle);
     }
 }

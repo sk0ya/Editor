@@ -12,64 +12,34 @@ public class JsonSyntax : ILineStateSyntaxLanguage
 
     public LineTokens[] Tokenize(string[] lines) => LineStateTokenizer.TokenizeAll(this, lines);
 
-    public SyntaxToken[] TokenizeLine(string line, ref object state)
-    {
-        var tokens = new List<SyntaxToken>();
-        TokenizeLine(line, tokens);
-        return [.. tokens];
-    }
+    public SyntaxToken[] TokenizeLine(string line, ref object state) => LineScanner.Run<LineState>(line, ref state, Scan);
 
-    private static void TokenizeLine(string line, List<SyntaxToken> tokens)
+    private static void Scan(ref LineScanner s, ref LineState state)
     {
-        int i = 0, len = line.Length;
-
-        while (i < len)
+        while (s.More)
         {
-            if (char.IsWhiteSpace(line[i])) { i++; continue; }
-
-            // String (key or value)
-            if (line[i] == '"')
+            if (s.SkipQuoted("\"", '\\', out int start))
             {
-                int start = i++;
-                while (i < len && line[i] != '"')
-                {
-                    if (line[i] == '\\') i++;
-                    i++;
-                }
-                if (i < len) i++;
-                int end = i;
-
-                // Skip whitespace, then check if followed by ':' (object key)
-                while (i < len && line[i] == ' ') i++;
-                bool isKey = i < len && line[i] == ':';
-
-                tokens.Add(new SyntaxToken(start, end - start, isKey ? TokenKind.Identifier : TokenKind.String));
+                int length = s.Pos - start;
+                s.While(c => c == ' ');
+                s.Add(start, length, s.More && s.Cur == ':' ? TokenKind.Identifier : TokenKind.String);
                 continue;
             }
 
-            // Number (including negative)
-            if (char.IsDigit(line[i]) || (line[i] == '-' && i + 1 < len && char.IsDigit(line[i + 1])))
+            if (char.IsDigit(s.Cur) || (s.Cur == '-' && char.IsDigit(s.Peek())))
             {
-                int start = i;
-                if (line[i] == '-') i++;
-                while (i < len && (char.IsDigit(line[i]) || line[i] == '.' ||
-                                   line[i] == 'e' || line[i] == 'E' ||
-                                   line[i] == '+' || line[i] == '-'))
-                    i++;
-                tokens.Add(new SyntaxToken(start, i - start, TokenKind.Number));
+                s.While(c => char.IsDigit(c) || c is '.' or 'e' or 'E' or '+' or '-');
+                s.Emit(start, TokenKind.Number);
                 continue;
             }
 
-            // true / false / null
-            if (char.IsLetter(line[i]))
+            if (char.IsLetter(s.Cur))   // true / false / null
             {
-                int start = i;
-                while (i < len && char.IsLetter(line[i])) i++;
-                tokens.Add(new SyntaxToken(start, i - start, TokenKind.Keyword));
+                s.While(char.IsLetter);
+                s.Emit(start, TokenKind.Keyword);
                 continue;
             }
-
-            i++;
+            s.Pos++;
         }
     }
 }

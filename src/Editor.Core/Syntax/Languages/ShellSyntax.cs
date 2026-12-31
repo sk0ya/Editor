@@ -22,134 +22,68 @@ public class ShellSyntax : ILineStateSyntaxLanguage
 
     public LineTokens[] Tokenize(string[] lines) => LineStateTokenizer.TokenizeAll(this, lines);
 
-    public SyntaxToken[] TokenizeLine(string line, ref object state)
-    {
-        var (inHereDoc, hereDocEnd) = (LineState)state;
-        var tokens = new List<SyntaxToken>();
-        TokenizeLine(line, tokens, ref inHereDoc, ref hereDocEnd);
-        LineStateTokenizer.Advance(ref state, new LineState(inHereDoc, hereDocEnd));
-        return [.. tokens];
-    }
+    public SyntaxToken[] TokenizeLine(string line, ref object state) => LineScanner.Run<LineState>(line, ref state, Scan);
 
-    private void TokenizeLine(string line, List<SyntaxToken> tokens,
-        ref bool inHereDoc, ref string hereDocEnd)
+    private static void Scan(ref LineScanner s, ref LineState state)
     {
-        int i = 0, len = line.Length;
-
-        // Heredoc content
-        if (inHereDoc)
+        if (state.InHereDoc)
         {
-            if (line.Trim() == hereDocEnd)
-            {
-                tokens.Add(new SyntaxToken(0, len, TokenKind.Keyword));
-                inHereDoc = false;
-            }
-            else
-            {
-                if (len > 0) tokens.Add(new SyntaxToken(0, len, TokenKind.String));
-            }
+            bool end = s.Line.Trim() == state.HereDocEnd;
+            if (end || s.More) s.Rest(end ? TokenKind.Keyword : TokenKind.String);
+            if (end) state = state with { InHereDoc = false };
             return;
         }
 
-        while (i < len)
+        while (s.More)
         {
-            // Shebang / comment
-            if (line[i] == '#')
-            {
-                var kind = (i == 0 && i + 1 < len && line[i + 1] == '!')
-                    ? TokenKind.Preprocessor
-                    : TokenKind.Comment;
-                tokens.Add(new SyntaxToken(i, len - i, kind));
-                break;
-            }
+            if ((s.Pos == 0 && s.At("#!") && s.Rest(TokenKind.Preprocessor)) || s.LineComment("#"))
+                continue;
 
-            // Heredoc: <<EOF or <<'EOF' or <<-EOF
-            if (i + 1 < len && line[i] == '<' && line[i + 1] == '<')
+            int start = s.Pos;
+            if (s.At("<<"))   // <<EOF / <<'EOF' / <<-EOF
             {
-                int start = i; i += 2;
-                if (i < len && line[i] == '-') i++;
-                // Collect delimiter
-                while (i < len && line[i] == ' ') i++;
-                bool quoted = i < len && (line[i] == '\'' || line[i] == '"');
-                char q = quoted ? line[i++] : '\0';
-                int delimStart = i;
-                while (i < len && (quoted ? line[i] != q : !char.IsWhiteSpace(line[i]))) i++;
-                hereDocEnd = line[delimStart..i];
-                if (quoted && i < len) i++;
-                inHereDoc = hereDocEnd.Length > 0;
-                tokens.Add(new SyntaxToken(start, i - start, TokenKind.String));
+                s.Pos += 2;
+                if (s.More && s.Cur == '-') s.Pos++;
+                s.While(c => c == ' ');
+                char quote = s.More && s.Cur is '\'' or '"' ? s.Line[s.Pos++] : '\0';
+                int delimiter = s.Pos;
+                while (s.More && (quote != '\0' ? s.Cur != quote : !char.IsWhiteSpace(s.Cur))) s.Pos++;
+                var name = s.TextFrom(delimiter);
+                if (quote != '\0' && s.More) s.Pos++;
+                state = new LineState(name.Length > 0, name);
+                s.Emit(start, TokenKind.String);
                 continue;
             }
 
-            // Double-quoted string (with variable expansion)
-            if (line[i] == '"')
-            {
-                int start = i++;
-                while (i < len && line[i] != '"') { if (line[i] == '\\') i++; i++; }
-                if (i < len) i++;
-                tokens.Add(new SyntaxToken(start, i - start, TokenKind.String));
-                continue;
-            }
+            if (s.Quoted("\"") || s.Quoted("'", escape: null)) continue;
 
-            // Single-quoted string (literal)
-            if (line[i] == '\'')
+            if (s.Cur == '$')   // $var ${var} $(...) $1 $@
             {
-                int start = i++;
-                while (i < len && line[i] != '\'') i++;
-                if (i < len) i++;
-                tokens.Add(new SyntaxToken(start, i - start, TokenKind.String));
-                continue;
-            }
-
-            // Variable: $var ${var} $1 $@ $# etc.
-            if (line[i] == '$')
-            {
-                int start = i++;
-                if (i < len && line[i] == '{')
+                s.Pos++;
+                if (s.More && s.Cur == '{')
                 {
-                    int end = line.IndexOf('}', i);
-                    i = end >= 0 ? end + 1 : len;
+                    int end = s.Line.IndexOf('}', s.Pos);
+                    s.Pos = end >= 0 ? end + 1 : s.Line.Length;
                 }
-                else if (i < len && line[i] == '(')
+                else if (s.More && s.Cur == '(')
                 {
-                    // Command substitution $(...) — skip to matching )
-                    int depth = 1; i++;
-                    while (i < len && depth > 0)
+                    int depth = 0;
+                    do
                     {
-                        if (line[i] == '(') depth++;
-                        else if (line[i] == ')') depth--;
-                        i++;
-                    }
+                        if (s.Cur == '(') depth++;
+                        else if (s.Cur == ')') depth--;
+                        s.Pos++;
+                    } while (s.More && depth > 0);
                 }
-                else
-                {
-                    while (i < len && (char.IsLetterOrDigit(line[i]) || line[i] == '_')) i++;
-                }
-                tokens.Add(new SyntaxToken(start, i - start, TokenKind.Attribute));
+                else s.While(LineScanner.IsWordPart);
+                s.Emit(start, TokenKind.Attribute);
                 continue;
             }
 
-            // Identifier / keyword
-            if (char.IsLetter(line[i]) || line[i] == '_')
-            {
-                int start = i;
-                while (i < len && (char.IsLetterOrDigit(line[i]) || line[i] == '_' || line[i] == '-')) i++;
-                var word = line[start..i];
-                var kind = Keywords.Contains(word) ? TokenKind.Keyword : TokenKind.Identifier;
-                tokens.Add(new SyntaxToken(start, i - start, kind));
+            if (s.KeywordOrIdentifier(Keywords, part: LineScanner.IsDashedWordPart) ||
+                s.Number(leadingDot: false, c => char.IsDigit(c) || c == '.'))
                 continue;
-            }
-
-            // Number
-            if (char.IsDigit(line[i]))
-            {
-                int start = i;
-                while (i < len && (char.IsDigit(line[i]) || line[i] == '.')) i++;
-                tokens.Add(new SyntaxToken(start, i - start, TokenKind.Number));
-                continue;
-            }
-
-            i++;
+            s.Pos++;
         }
     }
 }

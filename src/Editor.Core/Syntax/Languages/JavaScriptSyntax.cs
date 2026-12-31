@@ -23,145 +23,41 @@ public class JavaScriptSyntax : ILineStateSyntaxLanguage
 
     public LineTokens[] Tokenize(string[] lines) => LineStateTokenizer.TokenizeAll(this, lines);
 
-    public SyntaxToken[] TokenizeLine(string line, ref object state)
-    {
-        var (inBlockComment, inTemplateLiteral) = (LineState)state;
-        var tokens = new List<SyntaxToken>();
-        TokenizeLine(line, tokens, ref inBlockComment, ref inTemplateLiteral);
-        LineStateTokenizer.Advance(ref state, new LineState(inBlockComment, inTemplateLiteral));
-        return [.. tokens];
-    }
+    public SyntaxToken[] TokenizeLine(string line, ref object state) => LineScanner.Run<LineState>(line, ref state, Scan);
 
-    private void TokenizeLine(string line, List<SyntaxToken> tokens,
-        ref bool inBlockComment, ref bool inTemplateLiteral)
+    private void Scan(ref LineScanner s, ref LineState state)
     {
-        int i = 0, len = line.Length;
-
-        while (i < len)
+        var (block, template) = state;
+        while (s.More)
         {
-            if (inBlockComment)
-            {
-                int end = line.IndexOf("*/", i);
-                if (end >= 0)
-                {
-                    tokens.Add(new SyntaxToken(i, end + 2 - i, TokenKind.Comment));
-                    i = end + 2;
-                    inBlockComment = false;
-                }
-                else
-                {
-                    tokens.Add(new SyntaxToken(i, len - i, TokenKind.Comment));
-                    i = len;
-                }
+            if (s.Continue("*/", TokenKind.Comment, ref block) || s.Continue("`", TokenKind.String, ref template) ||
+                s.LineComment("//") || s.Open("/*", "*/", TokenKind.Comment, ref block) ||
+                s.Prefixed('@', LineScanner.IsWordPart, TokenKind.Attribute))
                 continue;
-            }
-
-            if (inTemplateLiteral)
-            {
-                int end = line.IndexOf('`', i);
-                if (end >= 0)
-                {
-                    tokens.Add(new SyntaxToken(i, end + 1 - i, TokenKind.String));
-                    i = end + 1;
-                    inTemplateLiteral = false;
-                }
-                else
-                {
-                    tokens.Add(new SyntaxToken(i, len - i, TokenKind.String));
-                    i = len;
-                }
-                continue;
-            }
-
-            // Line comment
-            if (i + 1 < len && line[i] == '/' && line[i + 1] == '/')
-            {
-                tokens.Add(new SyntaxToken(i, len - i, TokenKind.Comment));
-                break;
-            }
-
-            // Block comment
-            if (i + 1 < len && line[i] == '/' && line[i + 1] == '*')
-            {
-                int end = line.IndexOf("*/", i + 2);
-                if (end >= 0)
-                {
-                    tokens.Add(new SyntaxToken(i, end + 2 - i, TokenKind.Comment));
-                    i = end + 2;
-                }
-                else
-                {
-                    tokens.Add(new SyntaxToken(i, len - i, TokenKind.Comment));
-                    inBlockComment = true;
-                    break;
-                }
-                continue;
-            }
-
-            // Decorator: @name
-            if (line[i] == '@')
-            {
-                int start = i++;
-                while (i < len && (char.IsLetterOrDigit(line[i]) || line[i] == '_'))
-                    i++;
-                tokens.Add(new SyntaxToken(start, i - start, TokenKind.Attribute));
-                continue;
-            }
 
             // Template literal (may span lines)
-            if (line[i] == '`')
+            if (s.Cur == '`')
             {
-                int start = i++;
-                while (i < len && line[i] != '`')
-                {
-                    if (line[i] == '\\') i++;
-                    i++;
-                }
-                if (i < len) i++;
-                else inTemplateLiteral = true;
-                tokens.Add(new SyntaxToken(start, i - start, TokenKind.String));
+                int start = s.Pos++;
+                while (s.More && s.Cur != '`') s.Pos += s.Cur == '\\' ? 2 : 1;
+                if (s.More) s.Pos++;
+                else template = true;
+                s.Emit(start, TokenKind.String);
                 continue;
             }
 
-            // String
-            if (line[i] == '"' || line[i] == '\'')
+            if (s.Quoted("\"'") || s.Number()) continue;
+
+            if (char.IsLetter(s.Cur) || s.Cur is '_' or '$')
             {
-                char q = line[i];
-                int start = i++;
-                while (i < len && line[i] != q)
-                {
-                    if (line[i] == '\\') i++;
-                    i++;
-                }
-                if (i < len) i++;
-                tokens.Add(new SyntaxToken(start, i - start, TokenKind.String));
+                int start = s.Pos;
+                s.While(c => LineScanner.IsWordPart(c) || c == '$');
+                s.Emit(start, Keywords.Contains(s.TextFrom(start)) ? TokenKind.Keyword
+                    : SyntaxHeuristics.ClassifyIdentifier(s.Line, start, s.Pos));
                 continue;
             }
-
-            // Number
-            if (char.IsDigit(line[i]) || (line[i] == '.' && i + 1 < len && char.IsDigit(line[i + 1])))
-            {
-                int start = i;
-                while (i < len && (char.IsLetterOrDigit(line[i]) || line[i] == '.' || line[i] == '_'))
-                    i++;
-                tokens.Add(new SyntaxToken(start, i - start, TokenKind.Number));
-                continue;
-            }
-
-            // Identifier / keyword
-            if (char.IsLetter(line[i]) || line[i] == '_' || line[i] == '$')
-            {
-                int start = i;
-                while (i < len && (char.IsLetterOrDigit(line[i]) || line[i] == '_' || line[i] == '$'))
-                    i++;
-                var word = line[start..i];
-                var kind = Keywords.Contains(word) ? TokenKind.Keyword
-                    : SyntaxHeuristics.ClassifyIdentifier(line, start, i);
-                tokens.Add(new SyntaxToken(start, i - start, kind));
-                continue;
-            }
-
-            i++;
+            s.Pos++;
         }
+        state = new LineState(block, template);
     }
 }
