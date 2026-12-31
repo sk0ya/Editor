@@ -222,6 +222,26 @@ internal static class LspJson
     private static LspPosition ParsePosition(JsonElement el) =>
         new(el.GetProperty("line").GetInt32(), el.GetProperty("character").GetInt32());
 
+    public static LspCodeActionCommand? ParseCommand(JsonElement el)
+    {
+        if (el.ValueKind != JsonValueKind.Object ||
+            !el.TryGetProperty("command", out var commandEl) ||
+            commandEl.ValueKind != JsonValueKind.String ||
+            commandEl.GetString() is not { } command ||
+            string.IsNullOrWhiteSpace(command))
+            return null;
+
+        string? title = el.TryGetProperty("title", out var titleEl) ? titleEl.GetString() : null;
+        List<string>? arguments = null;
+        if (el.TryGetProperty("arguments", out var argumentsEl) && argumentsEl.ValueKind == JsonValueKind.Array)
+        {
+            arguments = [];
+            foreach (var argument in argumentsEl.EnumerateArray())
+                arguments.Add(argument.GetRawText());
+        }
+        return new LspCodeActionCommand(command, title, arguments);
+    }
+
     /// <summary>診断レポートが「前と同じ」（<c>kind: "unchanged"</c>）か。</summary>
     public static bool IsUnchanged(JsonElement report) =>
         report.TryGetProperty("kind", out var kind) && kind.ValueKind == JsonValueKind.String &&
@@ -412,7 +432,7 @@ internal static class LspCodeLensParser
                 if (!item.TryGetProperty("range", out var range)) continue;
                 LspCodeActionCommand? command = null;
                 if (item.TryGetProperty("command", out var commandEl))
-                    command = ParseCommand(commandEl);
+                    command = LspJson.ParseCommand(commandEl);
                 string? data = item.TryGetProperty("data", out var dataEl)
                     ? dataEl.GetRawText()
                     : null;
@@ -425,26 +445,6 @@ internal static class LspCodeLensParser
             if (lenses.Count >= 500) break;
         }
         return lenses;
-    }
-
-    private static LspCodeActionCommand? ParseCommand(JsonElement el)
-    {
-        if (el.ValueKind != JsonValueKind.Object ||
-            !el.TryGetProperty("command", out var commandEl) ||
-            commandEl.ValueKind != JsonValueKind.String ||
-            commandEl.GetString() is not { } command ||
-            string.IsNullOrWhiteSpace(command))
-            return null;
-
-        string? title = el.TryGetProperty("title", out var titleEl) ? titleEl.GetString() : null;
-        List<string>? arguments = null;
-        if (el.TryGetProperty("arguments", out var argumentsEl) && argumentsEl.ValueKind == JsonValueKind.Array)
-        {
-            arguments = [];
-            foreach (var argument in argumentsEl.EnumerateArray())
-                arguments.Add(argument.GetRawText());
-        }
-        return new LspCodeActionCommand(command, title, arguments);
     }
 }
 

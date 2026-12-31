@@ -810,9 +810,7 @@ public class VimConfig
     {
         expr = expr.Trim();
 
-        if (expr.Length >= 2 &&
-            ((expr[0] == '"' && expr[^1] == '"') ||
-             (expr[0] == '\'' && expr[^1] == '\'')))
+        if (IsStringLiteral(expr))
             return StripQuotes(expr);
 
         if (TryGetVariable(expr, Variables, out var variableValue))

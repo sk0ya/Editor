@@ -117,22 +117,25 @@ public partial class VimEditorControl
             new(_hostQuickfixIndex, _hostQuickfixItems[_hostQuickfixIndex]));
     }
 
+    private static LspRange ToLspRange(EditorTextRange range) =>
+        new(new LspPosition(range.Start.Line, range.Start.Column), new LspPosition(range.End.Line, range.End.Column));
+
+    private static DiagnosticSeverity ToLspSeverity(EditorDiagnosticSeverity severity) => severity switch
+    {
+        EditorDiagnosticSeverity.Error => DiagnosticSeverity.Error,
+        EditorDiagnosticSeverity.Warning => DiagnosticSeverity.Warning,
+        EditorDiagnosticSeverity.Information => DiagnosticSeverity.Information,
+        _ => DiagnosticSeverity.Hint,
+    };
+
     private void RefreshCombinedDiagnostics()
     {
         // ホストが持たせた素性（規則名・説明ページ・種類）はそのまま渡す。ここで落とすと、
         // 同じ診断でも出どころが LSP かホストかで見え方が変わってしまう。
         var host = _hostDiagnostics.Select(static d => new LspDiagnostic(
-            new LspRange(
-                new LspPosition(d.Range.Start.Line, d.Range.Start.Column),
-                new LspPosition(d.Range.End.Line, d.Range.End.Column)),
+            ToLspRange(d.Range),
             d.Message,
-            d.Severity switch
-            {
-                EditorDiagnosticSeverity.Error => DiagnosticSeverity.Error,
-                EditorDiagnosticSeverity.Warning => DiagnosticSeverity.Warning,
-                EditorDiagnosticSeverity.Information => DiagnosticSeverity.Information,
-                _ => DiagnosticSeverity.Hint,
-            },
+            ToLspSeverity(d.Severity),
             d.Source,
             d.Code,
             d.HelpLink,

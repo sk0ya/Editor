@@ -122,7 +122,13 @@ internal sealed class ClipboardEditOps(
 
     // cursorAfterPaste implements gp/gP: leave the cursor just past the inserted text
     // instead of on its last character (Vim's gp/gP semantics).
-    public CursorPosition PasteAfter(CursorPosition cursor, char register, List<VimEvent> events, bool cursorAfterPaste = false)
+    public CursorPosition PasteAfter(CursorPosition cursor, char register, List<VimEvent> events, bool cursorAfterPaste = false) =>
+        Paste(cursor, register, after: true, cursorAfterPaste, events);
+
+    public CursorPosition PasteBefore(CursorPosition cursor, char register, List<VimEvent> events, bool cursorAfterPaste = false) =>
+        Paste(cursor, register, after: false, cursorAfterPaste, events);
+
+    private CursorPosition Paste(CursorPosition cursor, char register, bool after, bool cursorAfterPaste, List<VimEvent> events)
     {
         snapshot();
         var reg = registerManager.Get(register);
@@ -130,18 +136,21 @@ internal sealed class ClipboardEditOps(
         var buf = bufferManager.Current.Text;
 
         if (reg.Type == RegisterType.Line)
-            cursor = InsertLinewisePaste(cursor, reg.GetLines(), after: true, cursorAfterBlock: cursorAfterPaste);
+            cursor = InsertLinewisePaste(cursor, reg.GetLines(), after, cursorAfterBlock: cursorAfterPaste);
         else
         {
-            var col = Math.Min(cursor.Column + 1, buf.GetLineLength(cursor.Line));
-            var end = InsertCharacterwiseText(buf, cursor.Line, col, reg.Text);
+            var start = PasteStart(buf, cursor, after);
+            var end = InsertCharacterwiseText(buf, start.Line, start.Column, reg.Text);
             cursor = cursorAfterPaste
                 ? buf.ClampCursor(end)
-                : CursorOnLastInsertedChar(buf, new CursorPosition(cursor.Line, col), end);
+                : CursorOnLastInsertedChar(buf, start, end);
         }
         emitTextAt(events, cursor);
         return cursor;
     }
+
+    private static CursorPosition PasteStart(TextBuffer buf, CursorPosition cursor, bool after) =>
+        after ? new CursorPosition(cursor.Line, Math.Min(cursor.Column + 1, buf.GetLineLength(cursor.Line))) : cursor;
 
     /// <summary>
     /// Pastes literal <paramref name="text"/> characterwise at (after=true) or before
@@ -163,32 +172,9 @@ internal sealed class ClipboardEditOps(
     public CursorPosition PasteRawText(CursorPosition cursor, string text, bool after)
     {
         var buf = bufferManager.Current.Text;
-        var start = after
-            ? new CursorPosition(cursor.Line, Math.Min(cursor.Column + 1, buf.GetLineLength(cursor.Line)))
-            : cursor;
+        var start = PasteStart(buf, cursor, after);
         var end = InsertCharacterwiseText(buf, start.Line, start.Column, text);
         return CursorOnLastInsertedChar(buf, start, end);
-    }
-
-    public CursorPosition PasteBefore(CursorPosition cursor, char register, List<VimEvent> events, bool cursorAfterPaste = false)
-    {
-        snapshot();
-        var reg = registerManager.Get(register);
-        if (reg.IsEmpty) return cursor;
-        var buf = bufferManager.Current.Text;
-
-        if (reg.Type == RegisterType.Line)
-            cursor = InsertLinewisePaste(cursor, reg.GetLines(), after: false, cursorAfterBlock: cursorAfterPaste);
-        else
-        {
-            var start = cursor;
-            var end = InsertCharacterwiseText(buf, start.Line, start.Column, reg.Text);
-            cursor = cursorAfterPaste
-                ? buf.ClampCursor(end)
-                : CursorOnLastInsertedChar(buf, start, end);
-        }
-        emitTextAt(events, cursor);
-        return cursor;
     }
 
     // Shared linewise insertion for p/P/]p/[p/gp/gP — does not call Snapshot or EmitText.

@@ -889,12 +889,17 @@ internal sealed class LspViewBridge : IEditorLspView
     public void MoveCompletionSelection(int delta)
     {
         if (!_completionVisible || _completionItems.Count == 0) return;
-        _completionSelection = (_completionSelection + delta + _completionItems.Count) % _completionItems.Count;
-        // Adjust scroll offset to keep the selection visible
-        if (_completionSelection < _completionScrollOffset)
-            _completionScrollOffset = _completionSelection;
-        else if (_completionSelection >= _completionScrollOffset + MaxVisibleCompletion)
-            _completionScrollOffset = _completionSelection - MaxVisibleCompletion + 1;
+        MoveSelection(ref _completionSelection, ref _completionScrollOffset, delta, _completionItems.Count);
+    }
+
+    /// <summary>一覧の選択を端で回り込ませて動かし、選んだ行が見える位置まで送る。</summary>
+    private void MoveSelection(ref int selection, ref int scrollOffset, int delta, int count)
+    {
+        selection = (selection + delta + count) % count;
+        if (selection < scrollOffset)
+            scrollOffset = selection;
+        else if (selection >= scrollOffset + MaxVisibleCompletion)
+            scrollOffset = selection - MaxVisibleCompletion + 1;
         StateChanged?.Invoke();
     }
 
@@ -1079,13 +1084,8 @@ internal sealed class LspViewBridge : IEditorLspView
     /// <summary>Move code actions selection by delta, adjusting scroll offset to keep selection visible.</summary>
     public void MoveCodeActionsSelection(int delta)
     {
-        if (_codeActions.Count == 0) return;
-        _codeActionsSelection = (_codeActionsSelection + delta + _codeActions.Count) % _codeActions.Count;
-        if (_codeActionsSelection < _codeActionsScrollOffset)
-            _codeActionsScrollOffset = _codeActionsSelection;
-        else if (_codeActionsSelection >= _codeActionsScrollOffset + MaxVisibleCompletion)
-            _codeActionsScrollOffset = _codeActionsSelection - MaxVisibleCompletion + 1;
-        StateChanged?.Invoke();
+        if (_codeActions.Count > 0)
+            MoveSelection(ref _codeActionsSelection, ref _codeActionsScrollOffset, delta, _codeActions.Count);
     }
 
     /// <summary>Request formatting edits for the current document.</summary>

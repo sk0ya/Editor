@@ -216,13 +216,18 @@ public partial class VimEditorControl
         var line = buf.GetLine(match.Line);
         buf.ReplaceLine(match.Line, line[..match.Column] + replacement + line[(match.Column + pattern.Length)..]);
 
-        _engine.CurrentBuffer.Undo.Snapshot(preLines, preCursor);
-        UpdateAll();
-        _lspView.OnTextChanged(buf.GetText());
-        BufferChanged?.Invoke(this, EventArgs.Empty);
+        CommitReplacement(preLines, preCursor);
 
         RecomputeFindMatches(jumpToNearest: true);
         FindSearchBox.Focus();
+    }
+
+    private void CommitReplacement(string[] preLines, CursorPosition preCursor)
+    {
+        _engine.CurrentBuffer.Undo.Snapshot(preLines, preCursor);
+        UpdateAll();
+        _lspView.OnTextChanged(_engine.CurrentBuffer.Text.GetText());
+        BufferChanged?.Invoke(this, EventArgs.Empty);
     }
 
     private void ReplaceAllBtn_Click(object sender, RoutedEventArgs e)
@@ -256,10 +261,7 @@ public partial class VimEditorControl
 
         if (count == 0) return;
 
-        _engine.CurrentBuffer.Undo.Snapshot(preLines, preCursor);
-        UpdateAll();
-        _lspView.OnTextChanged(buf.GetText());
-        BufferChanged?.Invoke(this, EventArgs.Empty);
+        CommitReplacement(preLines, preCursor);
         ActiveStatusBar.UpdateStatus($"Replaced {count} occurrence(s)");
 
         RecomputeFindMatches(jumpToNearest: false);

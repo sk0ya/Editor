@@ -39,12 +39,17 @@ public partial class GitDiffProvider : IEditorGitService
         return string.IsNullOrEmpty(head) ? null : $"HEAD {head}";
     }
 
-    public string GetStatusOutput(string repoPath)
+    private static bool TryFindRoot(string repoPath, out string root, out string problem)
     {
         string? workDir = ResolveWorkDir(repoPath);
-        if (string.IsNullOrEmpty(workDir)) return "(no path)";
-        var root = FindGitRoot(workDir);
-        if (root == null) return "(not a git repository)";
+        root = string.IsNullOrEmpty(workDir) ? "" : FindGitRoot(workDir) ?? "";
+        problem = string.IsNullOrEmpty(workDir) ? "(no path)" : "(not a git repository)";
+        return root.Length > 0;
+    }
+
+    public string GetStatusOutput(string repoPath)
+    {
+        if (!TryFindRoot(repoPath, out var root, out var problem)) return problem;
 
         var output = RunGit(root, ["status", "--short", "--branch", "--untracked-files=all"], captureStderr: true);
         if (string.IsNullOrWhiteSpace(output)) return "## clean";
@@ -60,10 +65,7 @@ public partial class GitDiffProvider : IEditorGitService
 
     public string GetLogOutput(string repoPath, int count = 30)
     {
-        string? workDir = ResolveWorkDir(repoPath);
-        if (string.IsNullOrEmpty(workDir)) return "(no path)";
-        var root = FindGitRoot(workDir);
-        if (root == null) return "(not a git repository)";
+        if (!TryFindRoot(repoPath, out var root, out var problem)) return problem;
         var output = RunGit(root, ["log", "--oneline", $"-{count}"]);
         return string.IsNullOrEmpty(output) ? "(no commits)" : output;
     }

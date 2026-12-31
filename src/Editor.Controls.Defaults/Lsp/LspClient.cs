@@ -971,7 +971,7 @@ public sealed class LspClient : ILspClient
         // CodeAction リテラルは command がオブジェクト、旧仕様の Command は command が文字列で
         // title/arguments と同じ階層に並ぶ。前者は入れ子を、後者は item 自身を読む。
         LspCodeActionCommand? command = item.TryGetProperty("command", out var cmdEl)
-            ? cmdEl.ValueKind == JsonValueKind.Object ? ParseCommand(cmdEl) : ParseCommand(item)
+            ? cmdEl.ValueKind == JsonValueKind.Object ? LspJson.ParseCommand(cmdEl) : LspJson.ParseCommand(item)
             : null;
 
         bool preferred = item.TryGetProperty("isPreferred", out var pref) &&
@@ -983,23 +983,6 @@ public sealed class LspClient : ILspClient
             : null;
 
         return new LspCodeAction(title, kind, edit, command, item.GetRawText(), preferred, disabled);
-    }
-
-    private static LspCodeActionCommand? ParseCommand(JsonElement el)
-    {
-        if (el.ValueKind != JsonValueKind.Object ||
-            !el.TryGetProperty("command", out var cmdEl) ||
-            cmdEl.ValueKind != JsonValueKind.String ||
-            cmdEl.GetString() is not { Length: > 0 } name) return null;
-
-        string? title = el.TryGetProperty("title", out var t) ? t.GetString() : null;
-        List<string>? args = null;
-        if (el.TryGetProperty("arguments", out var argsEl) && argsEl.ValueKind == JsonValueKind.Array)
-        {
-            args = [];
-            foreach (var a in argsEl.EnumerateArray()) args.Add(a.GetRawText());
-        }
-        return new LspCodeActionCommand(name, title, args);
     }
 
     private static object[] SerializeDiagnostics(IReadOnlyList<LspDiagnostic>? diagnostics)

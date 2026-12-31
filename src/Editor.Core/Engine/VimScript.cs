@@ -250,6 +250,10 @@ internal static class VimScript
         return true;
     }
 
+    /// <summary>"…" か '…' で囲まれた文字列か。</summary>
+    public static bool IsStringLiteral(string expr) =>
+        expr.Length >= 2 && expr[0] is '"' or '\'' && expr[^1] == expr[0];
+
     /// <summary>引用符の中なら1文字ぶん進めて true（"" は \ の次を、'' は '' を文字として飛ばす）。外なら何もせず false。</summary>
     public static bool SkipQuoted(string text, ref int index, ref char quote, ref bool escaped)
     {
@@ -302,9 +306,7 @@ internal static class VimScript
         if (expr[0] == '!')
             return !EvaluateCondition(expr[1..], variables);
 
-        if (expr.Length >= 2 &&
-            ((expr[0] == '"' && expr[^1] == '"') ||
-             (expr[0] == '\'' && expr[^1] == '\'')))
+        if (IsStringLiteral(expr))
             return IsTruthy(StripQuotes(expr));
 
         if (TryGetVariable(expr, variables, out var variableValue))

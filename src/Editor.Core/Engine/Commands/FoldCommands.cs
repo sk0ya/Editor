@@ -23,29 +23,19 @@ internal class FoldCommands(BufferManager bufferManager)
         {
             case "za":
                 folds.ToggleFold(cursor.Line);
-                events.Add(new FoldsChangedEvent());
-                result = new Result(ClampCursorToVisible(buffer, cursor), null, null);
-                return true;
+                return Changed(new Result(ClampCursorToVisible(buffer, cursor), null, null), events, out result);
             case "zo":
                 folds.OpenFold(cursor.Line);
-                events.Add(new FoldsChangedEvent());
-                result = default;
-                return true;
+                return Changed(default, events, out result);
             case "zc":
                 folds.CloseFold(cursor.Line);
-                events.Add(new FoldsChangedEvent());
-                result = new Result(ClampCursorToVisible(buffer, cursor), null, null);
-                return true;
+                return Changed(new Result(ClampCursorToVisible(buffer, cursor), null, null), events, out result);
             case "zM":
                 folds.CloseAll();
-                events.Add(new FoldsChangedEvent());
-                result = new Result(ClampCursorToVisible(buffer, cursor), null, null);
-                return true;
+                return Changed(new Result(ClampCursorToVisible(buffer, cursor), null, null), events, out result);
             case "zR":
                 folds.OpenAll();
-                events.Add(new FoldsChangedEvent());
-                result = default;
-                return true;
+                return Changed(default, events, out result);
             case "zf":
             {
                 int foldEnd = Math.Min(buffer.Text.LineCount - 1, cursor.Line + count - 1);
@@ -83,31 +73,28 @@ internal class FoldCommands(BufferManager bufferManager)
             }
             case "zd":
                 folds.DeleteFold(cursor.Line);
-                events.Add(new FoldsChangedEvent());
-                result = default;
-                return true;
+                return Changed(default, events, out result);
             case "zD":
                 folds.DeleteFoldsAt(cursor.Line);
-                events.Add(new FoldsChangedEvent());
-                result = default;
-                return true;
+                return Changed(default, events, out result);
             case "zE":
                 folds.Clear();
-                events.Add(new FoldsChangedEvent());
-                result = default;
-                return true;
+                return Changed(default, events, out result);
             case "zn":
-                events.Add(new FoldsChangedEvent());
-                result = new Result(null, null, true);
-                return true;
+                return Changed(new Result(null, null, true), events, out result);
             case "zN":
-                events.Add(new FoldsChangedEvent());
-                result = new Result(null, null, false);
-                return true;
+                return Changed(new Result(null, null, false), events, out result);
             default:
                 result = default;
                 return false;
         }
+    }
+
+    private static bool Changed(Result outcome, List<VimEvent> events, out Result result)
+    {
+        events.Add(new FoldsChangedEvent());
+        result = outcome;
+        return true;
     }
 
     private static CursorPosition ClampCursorToVisible(VimBuffer buffer, CursorPosition cursor)

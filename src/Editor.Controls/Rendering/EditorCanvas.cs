@@ -493,12 +493,7 @@ public partial class EditorCanvas : FrameworkElement
         decorations ??= DiffDecorations.Empty;
         var previous = _diffDecorations;
         _diffDecorations = decorations;
-        if (!previous.HasSameSpacers(decorations))
-        {
-            var anchor = CaptureTopLineAnchor();
-            RebuildVisualLayout();
-            RestoreTopLineAnchor(anchor);
-        }
+        if (!previous.HasSameSpacers(decorations)) RebuildKeepingTopLine();
         InvalidateVisual();
     }
 
@@ -629,9 +624,7 @@ public partial class EditorCanvas : FrameworkElement
             // 画面の一番上に見えている本文行を<b>同じ高さに留める</b>。スクロール位置は画素なので、
             // 何もしないと画面より上に注釈行が入っただけで、読んでいる場所ごと下へ流れる
             // （タブのスクロール位置を復元して開くホストでは、これが開いた直後の一番大きな動き）。
-            var anchor = CaptureTopLineAnchor();
-            RebuildVisualLayout();
-            RestoreTopLineAnchor(anchor);
+            RebuildKeepingTopLine();
         }
 
         InvalidateVisual();
@@ -1076,6 +1069,13 @@ public partial class EditorCanvas : FrameworkElement
         AnimateScrollFrom(previousOffsetY);
         ScrollChanged?.Invoke(_scrollOffsetY, _scrollOffsetX);
         InvalidateVisual();
+    }
+
+    private void RebuildKeepingTopLine()
+    {
+        var anchor = CaptureTopLineAnchor();
+        RebuildVisualLayout();
+        RestoreTopLineAnchor(anchor);
     }
 
     private void RebuildVisualLayout()

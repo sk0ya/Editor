@@ -31,9 +31,9 @@ internal static class KeywordChainMatcher
             var cursorWord = new WordSpan(cursor.Line, wordStart, wordEnd);
 
             Motion? result = slot == 0
-                ? ScanOpenerToCloser(buffer, cursorWord, group, language.ExtraWordChars)
+                ? ScanToPartner(WordsForward(buffer, cursorWord.Line, cursorWord.Start, language.ExtraWordChars), group)
                 : slot == chain.Length - 1
-                    ? ScanCloserToOpener(buffer, cursorWord, group, language.ExtraWordChars)
+                    ? ScanToPartner(WordsBackward(buffer, cursorWord.Line, cursorWord.End, language.ExtraWordChars), group)
                     : ScanMiddleToNextSibling(buffer, cursorWord, chain, group, language.ExtraWordChars);
 
             if (result != null) return result;
@@ -66,22 +66,10 @@ internal static class KeywordChainMatcher
 
     // Opener → closer (forward) and closer → opener (backward) share the same
     // open(++)/close(--) rule; only the scan direction differs. Mirrors MotionEngine.MatchBracket.
-    private static Motion? ScanOpenerToCloser(TextBuffer buffer, WordSpan cursorWord, IReadOnlyList<string[][]> group, char[] extra)
+    private static Motion? ScanToPartner(IEnumerable<WordToken> words, IReadOnlyList<string[][]> group)
     {
         int depth = 0;
-        foreach (var tok in WordsForward(buffer, cursorWord.Line, cursorWord.Start, extra))
-        {
-            if (IsGroupOpener(group, tok.Word)) depth++;
-            else if (IsGroupCloser(group, tok.Word)) depth--;
-            if (depth == 0) return new Motion(new CursorPosition(tok.Line, tok.Start), MotionType.Inclusive);
-        }
-        return null;
-    }
-
-    private static Motion? ScanCloserToOpener(TextBuffer buffer, WordSpan cursorWord, IReadOnlyList<string[][]> group, char[] extra)
-    {
-        int depth = 0;
-        foreach (var tok in WordsBackward(buffer, cursorWord.Line, cursorWord.End, extra))
+        foreach (var tok in words)
         {
             if (IsGroupOpener(group, tok.Word)) depth++;
             else if (IsGroupCloser(group, tok.Word)) depth--;

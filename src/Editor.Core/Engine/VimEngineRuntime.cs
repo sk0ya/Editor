@@ -2211,13 +2211,13 @@ internal sealed partial class VimEngineRuntime
     }
 
     // ─────────────── INSERT MODE ───────────────
-    private void ProcessInsertModeInput(string key, bool ctrl, bool shift, bool alt, List<VimEvent> events)
-    {
+    /// <summary>1打鍵ぶんの入力を編集の単位として走らせる（取り消しの区切りと読み取り専用の判定は中で行う）。</summary>
+    private void RunInputTransaction(Action input, List<VimEvent> events) =>
         _editTransactions.Execute(
             events,
             transaction =>
             {
-                ProcessInsertModeInputCore(key, ctrl, shift, alt, events);
+                input();
                 transaction.Cursor = _cursor;
                 return null;
             },
@@ -2225,7 +2225,9 @@ internal sealed partial class VimEngineRuntime
                 CreateUndoSnapshot: false,
                 AllowCursorAtEndOfLine: true,
                 EnforceReadOnly: false));
-    }
+
+    private void ProcessInsertModeInput(string key, bool ctrl, bool shift, bool alt, List<VimEvent> events) =>
+        RunInputTransaction(() => ProcessInsertModeInputCore(key, ctrl, shift, alt, events), events);
 
     private void ProcessInsertModeInputCore(string key, bool ctrl, bool shift, bool alt, List<VimEvent> events)
     {
@@ -2611,21 +2613,8 @@ internal sealed partial class VimEngineRuntime
     // modes, no mappings/abbreviations, no Vim insert-mode Ctrl keys (W/U/R/K/X/O),
     // digraphs, completion sub-modes, or pastetoggle. Nothing here ever changes
     // _mode, so modal editing cannot leak back in.
-    private void ProcessPlainEditInput(string key, bool ctrl, bool shift, bool alt, List<VimEvent> events)
-    {
-        _editTransactions.Execute(
-            events,
-            transaction =>
-            {
-                ProcessPlainEditInputCore(key, ctrl, shift, alt, events);
-                transaction.Cursor = _cursor;
-                return null;
-            },
-            new EditTransactionOptions(
-                CreateUndoSnapshot: false,
-                AllowCursorAtEndOfLine: true,
-                EnforceReadOnly: false));
-    }
+    private void ProcessPlainEditInput(string key, bool ctrl, bool shift, bool alt, List<VimEvent> events) =>
+        RunInputTransaction(() => ProcessPlainEditInputCore(key, ctrl, shift, alt, events), events);
 
     /// <summary>Vim 無効時の入力のうち、本文を変えるもの（文字入力・削除・改行・Tab・切り取り・貼り付け・取り消し）。</summary>
     private static bool PlainInputEdits(string key, bool ctrl, bool alt)
@@ -3054,11 +3043,7 @@ internal sealed partial class VimEngineRuntime
             if (key == "v")
             {
                 _commandParser.Reset();
-                if (_mode != VimMode.VisualBlock)
-                {
-                    ChangeMode(VimMode.VisualBlock, events);
-                    UpdateSelection(events);
-                }
+                if (_mode != VimMode.VisualBlock) SwitchVisualMode(VimMode.VisualBlock, events);
                 return;
             }
             if (key == "c") // Ctrl+C = Copy selection to clipboard
@@ -3114,28 +3099,16 @@ internal sealed partial class VimEngineRuntime
             case "v":
                 _commandParser.Reset();
                 if (_mode == VimMode.Visual) ExitVisualMode(events);
-                else
-                {
-                    ChangeMode(VimMode.Visual, events);
-                    UpdateSelection(events);
-                }
+                else SwitchVisualMode(VimMode.Visual, events);
                 return;
             case "V":
                 _commandParser.Reset();
                 if (_mode == VimMode.VisualLine) ExitVisualMode(events);
-                else
-                {
-                    ChangeMode(VimMode.VisualLine, events);
-                    UpdateSelection(events);
-                }
+                else SwitchVisualMode(VimMode.VisualLine, events);
                 return;
             case "\x16":
                 _commandParser.Reset();
-                if (_mode != VimMode.VisualBlock)
-                {
-                    ChangeMode(VimMode.VisualBlock, events);
-                    UpdateSelection(events);
-                }
+                if (_mode != VimMode.VisualBlock) SwitchVisualMode(VimMode.VisualBlock, events);
                 return;
             case "o":
             case "O":
@@ -4145,6 +4118,12 @@ internal sealed partial class VimEngineRuntime
             _cursor = new CursorPosition(line, col);
         }
         EmitText(events);
+    }
+
+    private void SwitchVisualMode(VimMode mode, List<VimEvent> events)
+    {
+        ChangeMode(mode, events);
+        UpdateSelection(events);
     }
 
     private void BeginVisualTextObject(char kind) => _pendingInput.Begin(_mode == VimMode.Visual

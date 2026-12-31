@@ -270,9 +270,7 @@ internal class ScriptingCommands(
         expr = expr.Trim();
 
         // String literal: "..." or '...'
-        if (expr.Length >= 2 &&
-            ((expr[0] == '"' && expr[^1] == '"') ||
-             (expr[0] == '\'' && expr[^1] == '\'')))
+        if (IsStringLiteral(expr))
             return StripQuotes(expr);
 
         // expand('%'), expand('%:t'), expand('%:h'), expand('%:r'), expand('%:e')

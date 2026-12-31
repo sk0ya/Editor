@@ -135,12 +135,7 @@ public partial class VimEditorControl
 
         foreach (var diagnostic in _hostDiagnostics)
             if (diagnostic.Range.Start.Line <= line && diagnostic.Range.End.Line >= line)
-                return new LspDiagnostic(
-                    new LspRange(
-                        new LspPosition(diagnostic.Range.Start.Line, diagnostic.Range.Start.Column),
-                        new LspPosition(diagnostic.Range.End.Line, diagnostic.Range.End.Column)),
-                    diagnostic.Message,
-                    DiagnosticSeverity.Information);
+                return new LspDiagnostic(ToLspRange(diagnostic.Range), diagnostic.Message, DiagnosticSeverity.Information);
 
         return null;
     }

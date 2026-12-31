@@ -25,13 +25,7 @@ public partial class VimEditorControl
     {
         if (_grepLocations != null) return _grepLocations;
         var host = _hostDiagnostics.Select(d => new LocationEntry(d.Range.Start.Line, d.Range.Start.Column,
-            $"{SeverityLabel(d.Severity switch
-            {
-                EditorDiagnosticSeverity.Error => DiagnosticSeverity.Error,
-                EditorDiagnosticSeverity.Warning => DiagnosticSeverity.Warning,
-                EditorDiagnosticSeverity.Information => DiagnosticSeverity.Information,
-                _ => DiagnosticSeverity.Hint,
-            })} {d.Message}"));
+            $"{SeverityLabel(ToLspSeverity(d.Severity))} {d.Message}"));
         var lsp = _lspView.CurrentDiagnostics.Select(d => new LocationEntry(d.Range.Start.Line, d.Range.Start.Character,
             $"{SeverityLabel(d.Severity)} {d.Message}"));
         return lsp.Concat(host).OrderBy(e => e.Line).ThenBy(e => e.Column).ToList();

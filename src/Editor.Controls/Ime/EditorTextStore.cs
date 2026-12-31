@@ -232,14 +232,18 @@ internal sealed class EditorTextStore : ITextStoreACP, ITfContextOwnerCompositio
         int e = acpEnd < 0 ? len : Clamp(acpEnd, 0, len);
         if (e < s) e = s;
 
-        string ins = (cch > 0 && pchText != IntPtr.Zero) ? (Marshal.PtrToStringUni(pchText, (int)cch) ?? "") : "";
-        _text.Remove(s, e - s);
-        _text.Insert(s, ins);
-
-        pChange = new TS_TEXTCHANGE { acpStart = s, acpOldEnd = e, acpNewEnd = s + ins.Length };
-        _selStart = _selEnd = s + ins.Length;
-        if (_composing) RaiseOverlayUpdate();
+        pChange = Replace(s, e, pchText, cch);
         return TsfHr.S_OK;
+    }
+
+    private TS_TEXTCHANGE Replace(int start, int end, IntPtr pchText, uint cch)
+    {
+        string ins = (cch > 0 && pchText != IntPtr.Zero) ? (Marshal.PtrToStringUni(pchText, (int)cch) ?? "") : "";
+        _text.Remove(start, end - start);
+        _text.Insert(start, ins);
+        _selStart = _selEnd = start + ins.Length;
+        if (_composing) RaiseOverlayUpdate();
+        return new TS_TEXTCHANGE { acpStart = start, acpOldEnd = end, acpNewEnd = start + ins.Length };
     }
 
     public int InsertTextAtSelection(uint dwFlags, IntPtr pchText, uint cch,
@@ -264,15 +268,9 @@ internal sealed class EditorTextStore : ITextStoreACP, ITfContextOwnerCompositio
             return TsfHr.TS_E_NOLOCK;
         }
 
-        string ins = (cch > 0 && pchText != IntPtr.Zero) ? (Marshal.PtrToStringUni(pchText, (int)cch) ?? "") : "";
-        _text.Remove(s, e - s);
-        _text.Insert(s, ins);
-
+        pChange = Replace(s, e, pchText, cch);
         pacpStart = s;
-        pacpEnd = s + ins.Length;
-        pChange = new TS_TEXTCHANGE { acpStart = s, acpOldEnd = e, acpNewEnd = s + ins.Length };
-        _selStart = _selEnd = s + ins.Length;
-        if (_composing) RaiseOverlayUpdate();
+        pacpEnd = pChange.acpNewEnd;
         return TsfHr.S_OK;
     }
 
