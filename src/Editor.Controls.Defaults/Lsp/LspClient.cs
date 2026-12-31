@@ -521,7 +521,7 @@ public sealed class LspClient : ILspClient
             var result = await _process.SendRequestAsync("textDocument/completion", new
             {
                 textDocument = new { uri },
-                position = new { line = position.Line, character = position.Character },
+                position = Wire(position),
                 // CompletionParams.context is optional in the LSP specification, but Roslyn's
                 // language server uses triggerKind to distinguish an explicit request (Alt+Space)
                 // from a trigger-character request.  Sending it also keeps the request shape
@@ -554,11 +554,7 @@ public sealed class LspClient : ILspClient
     {
         try
         {
-            var result = await _process.SendRequestAsync("textDocument/hover", new
-            {
-                textDocument = new { uri },
-                position = new { line = position.Line, character = position.Character }
-            }, ct);
+            var result = await _process.SendRequestAsync("textDocument/hover", At(uri, position), ct);
 
             return result is null ? null : ParseHoverResult(result.Value);
         }
@@ -570,11 +566,7 @@ public sealed class LspClient : ILspClient
     {
         try
         {
-            var result = await _process.SendRequestAsync("textDocument/definition", new
-            {
-                textDocument = new { uri },
-                position = new { line = position.Line, character = position.Character }
-            }, ct);
+            var result = await _process.SendRequestAsync("textDocument/definition", At(uri, position), ct);
 
             if (result is null || result.Value.ValueKind == JsonValueKind.Null) return null;
 
@@ -624,11 +616,7 @@ public sealed class LspClient : ILspClient
     {
         try
         {
-            var result = await _process.SendRequestAsync(method, new
-            {
-                textDocument = new { uri },
-                position = new { line = position.Line, character = position.Character }
-            }, ct);
+            var result = await _process.SendRequestAsync(method, At(uri, position), ct);
             return ParseLocations(result);
         }
         catch { return []; }
@@ -640,11 +628,7 @@ public sealed class LspClient : ILspClient
         if (!SupportsPrepareRename) return null;
         try
         {
-            var result = await _process.SendRequestAsync("textDocument/prepareRename", new
-            {
-                textDocument = new { uri },
-                position = new { line = position.Line, character = position.Character }
-            }, ct);
+            var result = await _process.SendRequestAsync("textDocument/prepareRename", At(uri, position), ct);
             if (result is null || result.Value.ValueKind != JsonValueKind.Object) return null;
             return ParsePrepareRenameResult(result.Value);
         }
@@ -655,12 +639,12 @@ public sealed class LspClient : ILspClient
     {
         if (result.ValueKind != JsonValueKind.Object) return null;
         if (result.TryGetProperty("range", out var range))
-            return ParseRange(range);
+            return LspJson.ParseRange(range);
         // LSP の旧形式／Roslyn Language Server は range を包まず、
         // prepareRename の戻り値そのものを { start, end } で返す。
         return result.TryGetProperty("start", out _)
             && result.TryGetProperty("end", out _)
-            ? ParseRange(result)
+            ? LspJson.ParseRange(result)
             : null;
     }
 
@@ -669,11 +653,7 @@ public sealed class LspClient : ILspClient
     {
         try
         {
-            var result = await _process.SendRequestAsync("textDocument/signatureHelp", new
-            {
-                textDocument = new { uri },
-                position = new { line = position.Line, character = position.Character }
-            }, ct);
+            var result = await _process.SendRequestAsync("textDocument/signatureHelp", At(uri, position), ct);
 
             return result is null || result.Value.ValueKind == JsonValueKind.Null
                 ? null
@@ -706,11 +686,7 @@ public sealed class LspClient : ILspClient
             var result = await _process.SendRequestAsync("textDocument/rangeFormatting", new
             {
                 textDocument = new { uri },
-                range = new
-                {
-                    start = new { line = range.Start.Line, character = range.Start.Character },
-                    end   = new { line = range.End.Line,   character = range.End.Character }
-                },
+                range = Wire(range),
                 options = new { tabSize, insertSpaces }
             }, ct);
 
@@ -727,7 +703,7 @@ public sealed class LspClient : ILspClient
         {
             if (!item.TryGetProperty("range", out var rangeEl) ||
                 !item.TryGetProperty("newText", out var textEl)) continue;
-            list.Add(new LspTextEdit(ParseRange(rangeEl), textEl.GetString() ?? ""));
+            list.Add(new LspTextEdit(LspJson.ParseRange(rangeEl), textEl.GetString() ?? ""));
         }
         return list;
     }
@@ -740,7 +716,7 @@ public sealed class LspClient : ILspClient
             var result = await _process.SendRequestAsync("textDocument/rename", new
             {
                 textDocument = new { uri },
-                position = new { line = position.Line, character = position.Character },
+                position = Wire(position),
                 newName
             }, ct);
 
@@ -771,7 +747,7 @@ public sealed class LspClient : ILspClient
                 if (!locEl.TryGetProperty("uri", out var uriEl)) continue;
                 var uri = LspUri.Normalize(uriEl.GetString() ?? "");
                 var range = locEl.TryGetProperty("range", out var rangeEl)
-                    ? ParseRange(rangeEl)
+                    ? LspJson.ParseRange(rangeEl)
                     : new LspRange(new LspPosition(0, 0), new LspPosition(0, 0));
 
                 list.Add(new LspSymbolInformation(name, kind, new LspLocation(uri, range), container));
@@ -874,9 +850,9 @@ public sealed class LspClient : ILspClient
             if (item.TryGetProperty("selectionRange", out var selRangeEl))
             {
                 var range = item.TryGetProperty("range", out var rangeEl)
-                    ? ParseRange(rangeEl)
+                    ? LspJson.ParseRange(rangeEl)
                     : new LspRange(new LspPosition(0, 0), new LspPosition(0, 0));
-                var selRange = ParseRange(selRangeEl);
+                var selRange = LspJson.ParseRange(selRangeEl);
                 DocumentSymbol[]? children = null;
                 if (item.TryGetProperty("children", out var childrenEl) &&
                     childrenEl.ValueKind == JsonValueKind.Array)
@@ -887,7 +863,7 @@ public sealed class LspClient : ILspClient
             {
                 // SymbolInformation format — flatten into DocumentSymbol with no children
                 var range = locEl.TryGetProperty("range", out var rangeEl)
-                    ? ParseRange(rangeEl)
+                    ? LspJson.ParseRange(rangeEl)
                     : new LspRange(new LspPosition(0, 0), new LspPosition(0, 0));
                 list.Add(new DocumentSymbol(name, kind, range, range, null));
             }
@@ -928,7 +904,7 @@ public sealed class LspClient : ILspClient
             var result = await _process.SendRequestAsync("textDocument/references", new
             {
                 textDocument = new { uri },
-                position = new { line = position.Line, character = position.Character },
+                position = Wire(position),
                 context = new { includeDeclaration }
             }, ct);
 
@@ -939,7 +915,7 @@ public sealed class LspClient : ILspClient
             {
                 if (!item.TryGetProperty("uri", out var uriEl) ||
                     !item.TryGetProperty("range", out var rangeEl)) continue;
-                list.Add(new LspLocation(LspUri.Normalize(uriEl.GetString() ?? ""), ParseRange(rangeEl)));
+                list.Add(new LspLocation(LspUri.Normalize(uriEl.GetString() ?? ""), LspJson.ParseRange(rangeEl)));
             }
             return list;
         }
@@ -963,11 +939,7 @@ public sealed class LspClient : ILspClient
             var result = await _process.SendRequestAsync("textDocument/codeAction", new
             {
                 textDocument = new { uri },
-                range = new
-                {
-                    start = new { line = range.Start.Line, character = range.Start.Character },
-                    end   = new { line = range.End.Line,   character = range.End.Character }
-                },
+                range = Wire(range),
                 context
             }, ct);
 
@@ -1035,11 +1007,7 @@ public sealed class LspClient : ILspClient
         if (diagnostics is not { Count: > 0 }) return [];
         return [.. diagnostics.Select(d => (object)new
         {
-            range = new
-            {
-                start = new { line = d.Range.Start.Line, character = d.Range.Start.Character },
-                end   = new { line = d.Range.End.Line,   character = d.Range.End.Character }
-            },
+            range = Wire(d.Range),
             severity = (int)d.Severity,
             message = d.Message,
             source = d.Source,
@@ -1125,11 +1093,7 @@ public sealed class LspClient : ILspClient
             var result = await _process.SendRequestAsync("textDocument/inlayHint", new
             {
                 textDocument = new { uri },
-                range = new
-                {
-                    start = new { line = range.Start.Line, character = range.Start.Character },
-                    end   = new { line = range.End.Line,   character = range.End.Character }
-                }
+                range = Wire(range)
             }, ct);
 
             if (result is null || result.Value.ValueKind != JsonValueKind.Array) return [];
@@ -1325,11 +1289,7 @@ public sealed class LspClient : ILspClient
     {
         try
         {
-            var result = await _process.SendRequestAsync(method, new
-            {
-                textDocument = new { uri },
-                position = new { line = pos.Line, character = pos.Character }
-            }, ct);
+            var result = await _process.SendRequestAsync(method, At(uri, pos), ct);
             if (result is not { ValueKind: JsonValueKind.Array } array) return null;
             var first = array.EnumerateArray().FirstOrDefault();
             return first.ValueKind == JsonValueKind.Undefined ? null : parse(first);
@@ -1389,10 +1349,10 @@ public sealed class LspClient : ILspClient
         var kind = el.TryGetProperty("kind", out var kindEl) ? kindEl.GetInt32() : 0;
         var itemUri = el.TryGetProperty("uri", out var uriEl) ? LspUri.Normalize(uriEl.GetString() ?? "") : "";
         var range = el.TryGetProperty("range", out var rangeEl)
-            ? ParseRange(rangeEl)
+            ? LspJson.ParseRange(rangeEl)
             : new LspRange(new LspPosition(0, 0), new LspPosition(0, 0));
         var sel = el.TryGetProperty("selectionRange", out var selEl)
-            ? ParseRange(selEl)
+            ? LspJson.ParseRange(selEl)
             : range;
         var data = el.TryGetProperty("data", out var dataEl) ? dataEl.Clone() : (JsonElement?)null;
         return factory(name, kind, itemUri, range, sel, data);
@@ -1404,7 +1364,7 @@ public sealed class LspClient : ILspClient
             return [];
         var list = new List<LspRange>();
         foreach (var r in frEl.EnumerateArray())
-            list.Add(ParseRange(r));
+            list.Add(LspJson.ParseRange(r));
         return [.. list];
     }
 
@@ -1415,16 +1375,8 @@ public sealed class LspClient : ILspClient
             name,
             kind,
             uri,
-            range = new
-            {
-                start = new { line = range.Start.Line, character = range.Start.Character },
-                end   = new { line = range.End.Line,   character = range.End.Character }
-            },
-            selectionRange = new
-            {
-                start = new { line = selRange.Start.Line, character = selRange.Start.Character },
-                end   = new { line = selRange.End.Line,   character = selRange.End.Character }
-            },
+            range = Wire(range),
+            selectionRange = Wire(selRange),
             data
         };
 
@@ -1463,7 +1415,7 @@ public sealed class LspClient : ILspClient
                 if (prop.Value.ValueKind == JsonValueKind.Array)
                     foreach (var e in prop.Value.EnumerateArray())
                         if (e.TryGetProperty("range", out var r) && e.TryGetProperty("newText", out var t))
-                            edits.Add(new LspTextEdit(ParseRange(r), t.GetString() ?? ""));
+                            edits.Add(new LspTextEdit(LspJson.ParseRange(r), t.GetString() ?? ""));
                 changes[LspUri.Normalize(prop.Name)] = edits;
             }
         }
@@ -1500,7 +1452,7 @@ public sealed class LspClient : ILspClient
                     editsEl.ValueKind == JsonValueKind.Array)
                     foreach (var e in editsEl.EnumerateArray())
                         if (e.TryGetProperty("range", out var r) && e.TryGetProperty("newText", out var t))
-                            edits.Add(new LspTextEdit(ParseRange(r), t.GetString() ?? ""));
+                            edits.Add(new LspTextEdit(LspJson.ParseRange(r), t.GetString() ?? ""));
                 // 同一 URI が複数回現れる（作成→追記）ことがあるので上書きせず連結する。
                 changes[fileUri] = changes.TryGetValue(fileUri, out var existing)
                     ? [.. existing, .. edits]
@@ -1542,14 +1494,10 @@ public sealed class LspClient : ILspClient
         };
     }
 
-    private static LspRange ParseRange(JsonElement el)
-    {
-        var s = el.GetProperty("start");
-        var e = el.GetProperty("end");
-        return new LspRange(
-            new LspPosition(s.GetProperty("line").GetInt32(), s.GetProperty("character").GetInt32()),
-            new LspPosition(e.GetProperty("line").GetInt32(), e.GetProperty("character").GetInt32()));
-    }
+    // ── 送る側の形 ──
+    private static object Wire(LspPosition p) => new { line = p.Line, character = p.Character };
+    private static object Wire(LspRange r) => new { start = Wire(r.Start), end = Wire(r.End) };
+    private static object At(string uri, LspPosition position) => new { textDocument = new { uri }, position = Wire(position) };
 
     internal static IReadOnlyList<LspCompletionItem> ParseCompletionResult(JsonElement result)
     {
@@ -1626,7 +1574,7 @@ public sealed class LspClient : ILspClient
         else if (!value.TryGetProperty("replace", out range))
             return null;
 
-        return new LspTextEdit(ParseRange(range), newText.GetString() ?? "");
+        return new LspTextEdit(LspJson.ParseRange(range), newText.GetString() ?? "");
     }
 
     internal static IReadOnlyList<LspLocation> ParseLocations(JsonElement? result)
@@ -1648,7 +1596,7 @@ public sealed class LspClient : ILspClient
             value.TryGetProperty("targetSelectionRange", out var selection) ? selection :
             value.TryGetProperty("targetRange", out var target) ? target : default;
         if (rangeEl.ValueKind != JsonValueKind.Object) return null;
-        return new LspLocation(LspUri.Normalize(uriEl.GetString()!), ParseRange(rangeEl));
+        return new LspLocation(LspUri.Normalize(uriEl.GetString()!), LspJson.ParseRange(rangeEl));
     }
 
     private static LspSignatureHelp? ParseSignatureHelpResult(JsonElement result)
@@ -1726,7 +1674,7 @@ public sealed class LspClient : ILspClient
             foreach (var item in result.Value.EnumerateArray())
             {
                 if (!item.TryGetProperty("range", out var rangeEl)) continue;
-                var range = ParseRange(rangeEl);
+                var range = LspJson.ParseRange(rangeEl);
                 var kind = item.TryGetProperty("kind", out var kindEl)
                     ? (DocumentHighlightKind)kindEl.GetInt32()
                     : DocumentHighlightKind.Text;
@@ -1743,11 +1691,7 @@ public sealed class LspClient : ILspClient
         if (!SupportsLinkedEditingRange) return null;
         try
         {
-            var result = await _process.SendRequestAsync("textDocument/linkedEditingRange", new
-            {
-                textDocument = new { uri },
-                position = new { line = position.Line, character = position.Character }
-            }, ct);
+            var result = await _process.SendRequestAsync("textDocument/linkedEditingRange", At(uri, position), ct);
             return result is { } value
                 ? LspLinkedEditingRangesParser.Parse(value)
                 : Editor.Core.Editing.LinkedEditingRanges.None;
@@ -1841,7 +1785,7 @@ public sealed class LspClient : ILspClient
             ? ParseSelectionRange(parentEl)
             : null;
 
-        return new LspSelectionRange(ParseRange(rangeEl), parent);
+        return new LspSelectionRange(LspJson.ParseRange(rangeEl), parent);
     }
 
     public void Dispose() => _process.Dispose();

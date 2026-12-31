@@ -375,16 +375,18 @@ internal sealed class LspViewBridge : IEditorLspView
         ScheduleCodeLensRefresh();
     }
 
-    private void ScheduleDocumentLinkRefresh()
+    /// <summary>打鍵が落ち着いてから、文書がまだつながっていれば <paramref name="request"/> を走らせる。</summary>
+    private void ScheduleWhenReady(ref System.Threading.Timer? timer, int delayMs, Action<ILspDocument> request)
     {
-        _documentLinkDebounce?.Dispose();
-        _documentLinkDebounce = new System.Threading.Timer(_ =>
+        timer?.Dispose();
+        timer = new System.Threading.Timer(_ =>
         {
-            var doc = _document;
-            if (doc?.IsConnected == true && _documentReady)
-                _ = RequestDocumentLinksInternalAsync(doc);
-        }, null, DocumentLinkDebounceMs, Timeout.Infinite);
+            if (_document is { IsConnected: true } doc && _documentReady) request(doc);
+        }, null, delayMs, Timeout.Infinite);
     }
+
+    private void ScheduleDocumentLinkRefresh() =>
+        ScheduleWhenReady(ref _documentLinkDebounce, DocumentLinkDebounceMs, doc => _ = RequestDocumentLinksInternalAsync(doc));
 
     private async Task RequestDocumentLinksInternalAsync(ILspDocument doc)
     {
@@ -401,16 +403,8 @@ internal sealed class LspViewBridge : IEditorLspView
         catch { }
     }
 
-    private void ScheduleCodeLensRefresh()
-    {
-        _codeLensDebounce?.Dispose();
-        _codeLensDebounce = new System.Threading.Timer(_ =>
-        {
-            var doc = _document;
-            if (doc?.IsConnected == true && _documentReady)
-                StartCodeLensRefresh(doc);
-        }, null, CodeLensDebounceMs, Timeout.Infinite);
-    }
+    private void ScheduleCodeLensRefresh() =>
+        ScheduleWhenReady(ref _codeLensDebounce, CodeLensDebounceMs, StartCodeLensRefresh);
 
     private void StartCodeLensRefresh(ILspDocument doc)
     {
@@ -664,16 +658,8 @@ internal sealed class LspViewBridge : IEditorLspView
         }, null, SemanticTokenDebounceMs, Timeout.Infinite);
     }
 
-    private void ScheduleSymbolRefresh()
-    {
-        _symbolDebounce?.Dispose();
-        _symbolDebounce = new System.Threading.Timer(_ =>
-        {
-            var doc = _document;
-            if (doc?.IsConnected == true && _documentReady)
-                _ = RefreshDocumentSymbolsAsync(doc);
-        }, null, SymbolDebounceMs, Timeout.Infinite);
-    }
+    private void ScheduleSymbolRefresh() =>
+        ScheduleWhenReady(ref _symbolDebounce, SymbolDebounceMs, doc => _ = RefreshDocumentSymbolsAsync(doc));
 
     /// <summary>
     /// Fetches document symbols, retrying with a delay until they come back non-empty or the file

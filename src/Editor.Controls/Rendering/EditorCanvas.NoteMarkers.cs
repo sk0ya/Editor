@@ -53,16 +53,20 @@ public partial class EditorCanvas
         InvalidateVisual();
     }
 
-    internal bool NoteMarkersUnchanged(IReadOnlyList<EditorNoteMarker> markers)
+    internal bool NoteMarkersUnchanged(IReadOnlyList<EditorNoteMarker> markers) =>
+        MarkersUnchanged(_noteMarkers, markers, m => m.Line0);
+
+    // 与えられた一覧が現在の内容と一致するか。重複した行があると件数が食い違うので「変わった」と見なす（安全側）。
+    private static bool MarkersUnchanged<T>(Dictionary<int, T> current, IReadOnlyList<T> next, Func<T, int> lineOf)
     {
         int valid = 0;
-        foreach (var m in markers)
+        foreach (var m in next)
         {
-            if (m.Line0 < 0) continue;
+            if (lineOf(m) < 0) continue;
             valid++;
-            if (!_noteMarkers.TryGetValue(m.Line0, out var current) || current != m) return false;
+            if (!current.TryGetValue(lineOf(m), out var old) || !EqualityComparer<T>.Default.Equals(old, m)) return false;
         }
-        return valid == _noteMarkers.Count;
+        return valid == current.Count;
     }
 
     /// <summary>いま出している印（テスト用のシーム）。</summary>

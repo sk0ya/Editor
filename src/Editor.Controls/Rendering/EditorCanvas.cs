@@ -1065,15 +1065,14 @@ public partial class EditorCanvas : FrameworkElement
             : (firstBufferLine, lastBufferLine);
     }
 
+    private double MaxScrollOffsetX => EffectiveWrapLines ? 0 : Math.Max(0, TotalContentWidth - UsableViewportWidth);
+
     public void ScrollTo(double offsetY, double offsetX = 0)
     {
         double previousOffsetY = _scrollOffsetY;
         double maxOffsetY = MaxScrollOffsetY;
-        double maxOffsetX = EffectiveWrapLines
-            ? 0
-            : Math.Max(0, TotalContentWidth - UsableViewportWidth);
         _scrollOffsetY = Math.Clamp(offsetY, 0, maxOffsetY);
-        _scrollOffsetX = EffectiveWrapLines ? 0 : Math.Clamp(offsetX, 0, maxOffsetX);
+        _scrollOffsetX = Math.Clamp(offsetX, 0, MaxScrollOffsetX);
         AnimateScrollFrom(previousOffsetY);
         ScrollChanged?.Invoke(_scrollOffsetY, _scrollOffsetX);
         InvalidateVisual();
@@ -1234,12 +1233,9 @@ public partial class EditorCanvas : FrameworkElement
     private void ClampScrollOffsets(bool raiseScrollChanged)
     {
         double maxOffsetY = MaxScrollOffsetY;
-        double maxOffsetX = EffectiveWrapLines
-            ? 0
-            : Math.Max(0, TotalContentWidth - UsableViewportWidth);
 
         double newOffsetY = Math.Clamp(_scrollOffsetY, 0, maxOffsetY);
-        double newOffsetX = EffectiveWrapLines ? 0 : Math.Clamp(_scrollOffsetX, 0, maxOffsetX);
+        double newOffsetX = Math.Clamp(_scrollOffsetX, 0, MaxScrollOffsetX);
 
         bool changed = newOffsetY != _scrollOffsetY || newOffsetX != _scrollOffsetX;
         _scrollOffsetY = newOffsetY;
@@ -1681,83 +1677,35 @@ public partial class EditorCanvas : FrameworkElement
 
         // ブレークポイントの帯は行番号列そのものなので、**有効なときだけ**問う。
         // 無効なまま問うと、行番号の上でカーソルが手の形になり、押せない場所が押せるように見える。
-        if (_breakpointsEnabled && _gutterHitTester.TryHitBreakpointGutter(point, boundaries2, out int bpHoverLine))
+        int bpHoverLine = -1;
+        bool inBreakpointBand = _breakpointsEnabled && _gutterHitTester.TryHitBreakpointGutter(point, boundaries2, out bpHoverLine);
+
+        // 行番号脇の列の上なら、押せる行かどうか（押せる行だけ手カーソル）。本文の上なら null。
+        bool? onClickable = null;
+        int foldHoverLine = -1;
+        if (inBreakpointBand) onClickable = bpHoverLine >= 0;
+        else if (inNoteGutter) onClickable = IsNoteMarkerHovered;
+        else if (inTestGlyphGutter) onClickable = _hoveredTestGlyphLine >= 0;
+        else if (inBulbGutter) onClickable = _codeActionBulbHovered;
+        else if (inBlameGutter) onClickable = blameHover >= 0;
+        else if (_showLineNumbers && _gutterHitTester.TryHitFoldGutter(point, boundaries2, out int foldLine))
         {
-            // Hovering over the breakpoint band — show a faint placeholder dot and a hand cursor.
-            Cursor = bpHoverLine >= 0 ? System.Windows.Input.Cursors.Hand : System.Windows.Input.Cursors.Arrow;
-            SetHoveredBreakpointLine(bpHoverLine);
-            ClearDataTipHover();
-            ClearTextHover();
-            if (_hoveredFoldLine >= 0) { _hoveredFoldLine = -1; InvalidateVisual(); }
+            onClickable = foldLine >= 0 && (_closedFoldStarts.Contains(foldLine) || _openFoldStarts.Contains(foldLine));
+            if (onClickable == true) foldHoverLine = foldLine;
         }
-        else if (inNoteGutter)
+        else if (_showLineNumbers && _gutterHitTester.TryHitLineNumberGutter(point, boundaries2, out _)) onClickable = false;
+
+        SetHoveredBreakpointLine(inBreakpointBand ? bpHoverLine : -1);
+        if (_hoveredFoldLine != foldHoverLine) { _hoveredFoldLine = foldHoverLine; InvalidateVisual(); }
+
+        if (onClickable is { } clickable)
         {
-            // 注記の印の上 — 印のある行だけ手カーソル。
-            Cursor = IsNoteMarkerHovered ? System.Windows.Input.Cursors.Hand : System.Windows.Input.Cursors.Arrow;
-            SetHoveredBreakpointLine(-1);
             ClearDataTipHover();
             ClearTextHover();
-            if (_hoveredFoldLine >= 0) { _hoveredFoldLine = -1; InvalidateVisual(); }
-        }
-        else if (inTestGlyphGutter)
-        {
-            // テスト列上 — グリフのある行だけ手カーソル（押せる行だけを示す）。
-            Cursor = _hoveredTestGlyphLine >= 0
-                ? System.Windows.Input.Cursors.Hand
-                : System.Windows.Input.Cursors.Arrow;
-            SetHoveredBreakpointLine(-1);
-            ClearDataTipHover();
-            ClearTextHover();
-            if (_hoveredFoldLine >= 0) { _hoveredFoldLine = -1; InvalidateVisual(); }
-        }
-        else if (inBulbGutter)
-        {
-            // 電球列上 — 電球のある行だけ手カーソル（押せる行だけを示す）。
-            Cursor = _codeActionBulbHovered
-                ? System.Windows.Input.Cursors.Hand
-                : System.Windows.Input.Cursors.Arrow;
-            SetHoveredBreakpointLine(-1);
-            ClearDataTipHover();
-            ClearTextHover();
-            if (_hoveredFoldLine >= 0) { _hoveredFoldLine = -1; InvalidateVisual(); }
-        }
-        else if (inBlameGutter)
-        {
-            // Hovering in blame margin — hand cursor over an annotated (clickable) line.
-            SetHoveredBreakpointLine(-1);
-            ClearDataTipHover();
-            ClearTextHover();
-            if (_hoveredFoldLine >= 0) { _hoveredFoldLine = -1; InvalidateVisual(); }
-            Cursor = blameHover >= 0
-                ? System.Windows.Input.Cursors.Hand
-                : System.Windows.Input.Cursors.Arrow;
-        }
-        else if (_showLineNumbers && _gutterHitTester.TryHitFoldGutter(point, boundaries2, out int foldHoverLine))
-        {
-            // Hovering in fold column
-            SetHoveredBreakpointLine(-1);
-            ClearDataTipHover();
-            ClearTextHover();
-            bool onFold = foldHoverLine >= 0 && (_closedFoldStarts.Contains(foldHoverLine) || _openFoldStarts.Contains(foldHoverLine));
-            Cursor = onFold ? System.Windows.Input.Cursors.Hand : System.Windows.Input.Cursors.Arrow;
-            int prev = _hoveredFoldLine;
-            _hoveredFoldLine = onFold ? foldHoverLine : -1;
-            if (_hoveredFoldLine != prev) InvalidateVisual();
-        }
-        else if (_showLineNumbers && _gutterHitTester.TryHitLineNumberGutter(point, boundaries2, out _))
-        {
-            // Hovering in line number area
-            SetHoveredBreakpointLine(-1);
-            ClearDataTipHover();
-            ClearTextHover();
-            if (_hoveredFoldLine >= 0) { _hoveredFoldLine = -1; InvalidateVisual(); }
-            Cursor = System.Windows.Input.Cursors.Arrow;
+            Cursor = clickable ? System.Windows.Input.Cursors.Hand : System.Windows.Input.Cursors.Arrow;
         }
         else
         {
-            SetHoveredBreakpointLine(-1);
-            if (_hoveredFoldLine >= 0) { _hoveredFoldLine = -1; InvalidateVisual(); }
-
             // Debug DataTip: while stopped, hovering an identifier asks the host to evaluate it.
             UpdateDataTipHover(point);
             // 本文ホバー（型と説明のツールチップ）。常時動く——DataTip と違い停止中に限らない。
@@ -2535,13 +2483,7 @@ public partial class EditorCanvas : FrameworkElement
             // タグ付き（不要・非推奨）は本文の見た目で示す。波線を重ねると「間違い」に見える。
             if (!DiagnosticDecorations.DrawsSquiggle(diag)) continue;
 
-            var brush = diag.Severity switch
-            {
-                DiagnosticSeverity.Error       => Theme.DiagnosticError,
-                DiagnosticSeverity.Warning     => Theme.DiagnosticWarning,
-                DiagnosticSeverity.Information => Theme.DiagnosticInfo,
-                _                              => Theme.DiagnosticHint
-            };
+            var brush = PopupChrome.DiagnosticBrush(Theme, diag.Severity);
 
             int startCol = line == diag.Range.Start.Line ? diag.Range.Start.Character : 0;
             int endCol   = line == diag.Range.End.Line   ? diag.Range.End.Character   : lineText.Length;
@@ -2633,7 +2575,7 @@ public partial class EditorCanvas : FrameworkElement
     {
         if (line < 0 || line >= _lines.Length) return false;
         var text = _lines[line];
-        return col >= 0 && col < text.Length && (char.IsLetterOrDigit(text[col]) || text[col] == '_');
+        return col >= 0 && col < text.Length && WordText.IsWordChar(text[col]);
     }
 
     /// <summary>Returns the live link at buffer (line, col), or null if none — shared by Ctrl+Click and Ctrl+hover.</summary>
@@ -3051,6 +2993,20 @@ public partial class EditorCanvas : FrameworkElement
         };
     }
 
+    /// <summary>1行ぶんの組版に、字句ごとの色と意味トークンの斜体／取り消し線を載せる。</summary>
+    private static void ApplySegments(FormattedText ft, int lineLength,
+        IEnumerable<(int StartCol, int Length, Brush? Brush, bool Italic, bool Deprecated)> segments)
+    {
+        foreach (var (startCol, length, brush, italic, deprecated) in segments)
+        {
+            int start = Math.Clamp(startCol, 0, lineLength);
+            int count = Math.Clamp(length, 0, lineLength - start);
+            if (count <= 0) continue;
+            if (brush != null) ft.SetForegroundBrush(brush, start, count);
+            ApplySemanticModifierStyle(ft, start, count, italic, deprecated);
+        }
+    }
+
     /// <summary>
     /// Draws a line of text using a sequence of colored segments.
     /// Each segment is (startCol, length, brush?); gaps between segments use the default foreground.
@@ -3065,14 +3021,7 @@ public partial class EditorCanvas : FrameworkElement
         if (_activeLineOverrides == null || _activeLineOverrides.Count == 0)
         {
             var ft = FormatText(lineText, Theme.Foreground);
-            foreach (var (startCol, length, brush, italic, deprecated) in segments)
-            {
-                int start = Math.Clamp(startCol, 0, lineText.Length);
-                int count = Math.Clamp(length, 0, lineText.Length - start);
-                if (count <= 0) continue;
-                if (brush != null) ft.SetForegroundBrush(brush, start, count);
-                ApplySemanticModifierStyle(ft, start, count, italic, deprecated);
-            }
+            ApplySegments(ft, lineText.Length, segments);
             ApplyDiagnosticDecorations(ft, lineIndex, lineText, 0, lineText.Length);
             dc.DrawText(ft, new Point(textLeft - _scrollOffsetX, y + (_lineHeight - ft.Height) / 2));
             return;
@@ -3116,35 +3065,22 @@ public partial class EditorCanvas : FrameworkElement
     {
         if (startCol >= endCol) return;
 
-        if (_activeLineOverrides == null || _activeLineOverrides.Count == 0)
-        {
-            var ft = FormatText(lineText[startCol..endCol], brush);
-            ApplySemanticModifierStyle(ft, 0, endCol - startCol, italic, deprecated);
-            ApplyDiagnosticDecorations(ft, lineIndex, lineText, startCol, endCol);
-            dc.DrawText(ft, new Point(textLeft + GetVisualX(lineText, startCol) - _scrollOffsetX, y + (_lineHeight - ft.Height) / 2));
-            return;
-        }
-
         int runStart = startCol;
-        for (int col = startCol; col < endCol; col++)
-        {
-            if (!_activeLineOverrides.ContainsKey(col)) continue;
-            int runEnd = col + 1;
-            if (runEnd > runStart)
+        if (_activeLineOverrides is { Count: > 0 } overrides)
+            for (int col = startCol; col < endCol; col++)
             {
-                var ft = FormatText(lineText[runStart..runEnd], brush);
-                ApplySemanticModifierStyle(ft, 0, runEnd - runStart, italic, deprecated);
-                ApplyDiagnosticDecorations(ft, lineIndex, lineText, runStart, runEnd);
-                dc.DrawText(ft, new Point(textLeft + GetVisualX(lineText, runStart) - _scrollOffsetX, y + (_lineHeight - ft.Height) / 2));
+                if (!overrides.ContainsKey(col)) continue;
+                DrawRun(runStart, col + 1);
+                runStart = col + 1;
             }
-            runStart = runEnd;
-        }
-        if (runStart < endCol)
+        if (runStart < endCol) DrawRun(runStart, endCol);
+
+        void DrawRun(int from, int to)
         {
-            var ft = FormatText(lineText[runStart..endCol], brush);
-            ApplySemanticModifierStyle(ft, 0, endCol - runStart, italic, deprecated);
-            ApplyDiagnosticDecorations(ft, lineIndex, lineText, runStart, endCol);
-            dc.DrawText(ft, new Point(textLeft + GetVisualX(lineText, runStart) - _scrollOffsetX, y + (_lineHeight - ft.Height) / 2));
+            var ft = FormatText(lineText[from..to], brush);
+            ApplySemanticModifierStyle(ft, 0, to - from, italic, deprecated);
+            ApplyDiagnosticDecorations(ft, lineIndex, lineText, from, to);
+            dc.DrawText(ft, new Point(textLeft + GetVisualX(lineText, from) - _scrollOffsetX, y + (_lineHeight - ft.Height) / 2));
         }
     }
 
@@ -3940,11 +3876,8 @@ public partial class EditorCanvas : FrameworkElement
         }
 
         double maxOffsetY = MaxScrollOffsetY;
-        double maxOffsetX = EffectiveWrapLines
-            ? 0
-            : Math.Max(0, TotalContentWidth - UsableViewportWidth);
         _scrollOffsetY = Math.Clamp(_scrollOffsetY, 0, maxOffsetY);
-        _scrollOffsetX = EffectiveWrapLines ? 0 : Math.Clamp(_scrollOffsetX, 0, maxOffsetX);
+        _scrollOffsetX = Math.Clamp(_scrollOffsetX, 0, MaxScrollOffsetX);
         AnimateScrollFrom(previousOffsetY);
         if (_scrollOffsetY != previousOffsetY || _scrollOffsetX != previousOffsetX)
             ScrollChanged?.Invoke(_scrollOffsetY, _scrollOffsetX);

@@ -145,20 +145,23 @@ public static class FormatterRunner
         if (executable.IndexOfAny([Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar]) >= 0)
             return File.Exists(executable) ? executable : null;   // an absolute/relative path was given
 
-        var paths = (Environment.GetEnvironmentVariable("PATH") ?? "").Split(Path.PathSeparator);
         // Order matters: try a self-contained image before a shim of the same name.
-        var exts = OperatingSystem.IsWindows()
+        return FindOnPath(executable, bareName: Path.HasExtension(executable), OperatingSystem.IsWindows()
             ? OrderPathExt(Environment.GetEnvironmentVariable("PATHEXT") ?? ".COM;.EXE;.BAT;.CMD")
-            : [""];
+            : []);
+    }
 
-        foreach (var dir in paths)
+    /// <summary>PATH の各フォルダーを順に見て、最初に在ったもの。<paramref name="bareName"/> なら渡された名前のままも見る。</summary>
+    private static string? FindOnPath(string executable, bool bareName, string[] extensions)
+    {
+        foreach (var dir in (Environment.GetEnvironmentVariable("PATH") ?? "").Split(Path.PathSeparator))
         {
             if (string.IsNullOrWhiteSpace(dir)) continue;
             string candidate;
             try { candidate = Path.Combine(dir, executable); }
             catch { continue; }
-            if (Path.HasExtension(executable) && File.Exists(candidate)) return candidate;
-            foreach (var ext in exts)
+            if (bareName && File.Exists(candidate)) return candidate;
+            foreach (var ext in extensions)
                 if (ext.Length > 0 && File.Exists(candidate + ext)) return candidate + ext;
         }
         return null;
@@ -185,20 +188,8 @@ public static class FormatterRunner
         if (string.IsNullOrWhiteSpace(executable)) return false;
         if (File.Exists(executable)) return true;   // an absolute/relative path was given
 
-        var paths = (Environment.GetEnvironmentVariable("PATH") ?? "").Split(Path.PathSeparator);
-        var exts = OperatingSystem.IsWindows()
+        return FindOnPath(executable, bareName: true, OperatingSystem.IsWindows()
             ? (Environment.GetEnvironmentVariable("PATHEXT") ?? ".EXE;.CMD;.BAT").Split(';')
-            : [""];
-        foreach (var dir in paths)
-        {
-            if (string.IsNullOrWhiteSpace(dir)) continue;
-            string candidate;
-            try { candidate = Path.Combine(dir, executable); }
-            catch { continue; }
-            if (File.Exists(candidate)) return true;
-            foreach (var ext in exts)
-                if (ext.Length > 0 && File.Exists(candidate + ext)) return true;
-        }
-        return false;
+            : []) is not null;
     }
 }

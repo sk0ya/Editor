@@ -1,3 +1,4 @@
+using Editor.Controls.Rendering;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -228,25 +229,7 @@ internal static class RenameSymbolDialog
             BorderThickness = new Thickness(0),
             Cursor = Cursors.Hand,
         };
-        var tpl = new ControlTemplate(typeof(Button));
-        var bd = new FrameworkElementFactory(typeof(Border));
-        bd.SetValue(Border.BackgroundProperty,
-            new System.Windows.Data.Binding(nameof(Button.Background))
-            {
-                RelativeSource = System.Windows.Data.RelativeSource.TemplatedParent,
-            });
-        bd.SetValue(Border.CornerRadiusProperty, new CornerRadius(5));
-        bd.SetValue(Border.PaddingProperty,
-            new System.Windows.Data.Binding(nameof(Button.Padding))
-            {
-                RelativeSource = System.Windows.Data.RelativeSource.TemplatedParent,
-            });
-        var cp = new FrameworkElementFactory(typeof(ContentPresenter));
-        cp.SetValue(FrameworkElement.HorizontalAlignmentProperty, HorizontalAlignment.Center);
-        cp.SetValue(FrameworkElement.VerticalAlignmentProperty, VerticalAlignment.Center);
-        bd.AppendChild(cp);
-        tpl.VisualTree = bd;
-        b.Template = tpl;
+        b.Template = PopupChrome.FlatButtonTemplate();
         return b;
     }
 }

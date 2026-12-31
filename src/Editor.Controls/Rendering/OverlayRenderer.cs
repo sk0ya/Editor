@@ -174,13 +174,7 @@ internal static class OverlayRenderer
         // 重い順に後から描いて上に載せる（同じ高さに落ちた警告とエラーでは、エラーを見せる）。
         foreach (var severity in s_markDrawOrder)
         {
-            var brush = severity switch
-            {
-                DiagnosticSeverity.Error => theme.DiagnosticError,
-                DiagnosticSeverity.Warning => theme.DiagnosticWarning,
-                DiagnosticSeverity.Information => theme.DiagnosticInfo,
-                _ => theme.DiagnosticHint,
-            };
+            var brush = PopupChrome.DiagnosticBrush(theme, severity);
             foreach (var mark in marks)
             {
                 if (mark.Severity != severity) continue;

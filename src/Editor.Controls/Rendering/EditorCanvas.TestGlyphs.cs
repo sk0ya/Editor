@@ -68,18 +68,8 @@ public partial class EditorCanvas
         InvalidateVisual();
     }
 
-    // 与えられた一覧が現在の内容と一致するか。重複 Line0 があると件数が食い違うので「変わった」と見なす（安全側）。
-    internal bool TestGlyphsUnchanged(IReadOnlyList<EditorTestGlyph> glyphs)
-    {
-        int valid = 0;
-        foreach (var g in glyphs)
-        {
-            if (g.Line0 < 0) continue;
-            valid++;
-            if (!_testGlyphs.TryGetValue(g.Line0, out var current) || current != g) return false;
-        }
-        return valid == _testGlyphs.Count;
-    }
+    internal bool TestGlyphsUnchanged(IReadOnlyList<EditorTestGlyph> glyphs) =>
+        MarkersUnchanged(_testGlyphs, glyphs, g => g.Line0);
 
     /// <summary>テスト列のクリック処理本体。マウスイベントから切り離してあるのは、座標だけで単体テストから
     /// 叩けるようにするため。列の外なら false（呼び出し側は後続の処理へ進む）。</summary>

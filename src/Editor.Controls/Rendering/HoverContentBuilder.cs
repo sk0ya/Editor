@@ -131,13 +131,7 @@ internal static class HoverContentBuilder
         LspDiagnostic diagnostic, string? explanation, EditorTheme theme, double fontSize,
         Action<string>? onOpenUrl)
     {
-        var brush = diagnostic.Severity switch
-        {
-            DiagnosticSeverity.Error => theme.DiagnosticError,
-            DiagnosticSeverity.Warning => theme.DiagnosticWarning,
-            DiagnosticSeverity.Information => theme.DiagnosticInfo,
-            _ => theme.DiagnosticHint,
-        };
+        var brush = PopupChrome.DiagnosticBrush(theme, diagnostic.Severity);
 
         var text = new Paragraph
         {

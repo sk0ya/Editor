@@ -1355,20 +1355,12 @@ public partial class VimEditorControl : UserControl, Editor.Controls.Ime.IEditor
             var sinkIid = IID_ITfUIElementSink;
             if (_tsfSource.AdviseSink(ref sinkIid, _tsfUiElementSink, out _tsfUiElementSinkCookie) < 0)
             {
-                _tsfUiElementSinkCookie = TF_INVALID_COOKIE;
-                _tsfUiElementSink = null;
-                if (Marshal.IsComObject(_tsfSource))
-                    Marshal.ReleaseComObject(_tsfSource);
-                _tsfSource = null;
+                ReleaseTsfUiElementSource();
             }
         }
         catch
         {
-            _tsfUiElementSinkCookie = TF_INVALID_COOKIE;
-            _tsfUiElementSink = null;
-            if (_tsfSource != null && Marshal.IsComObject(_tsfSource))
-                Marshal.ReleaseComObject(_tsfSource);
-            _tsfSource = null;
+            ReleaseTsfUiElementSource();
         }
         finally
         {
@@ -1379,6 +1371,15 @@ public partial class VimEditorControl : UserControl, Editor.Controls.Ime.IEditor
             if (threadMgrPtr != IntPtr.Zero)
                 Marshal.Release(threadMgrPtr);
         }
+    }
+
+    private void ReleaseTsfUiElementSource()
+    {
+        _tsfUiElementSinkCookie = TF_INVALID_COOKIE;
+        _tsfUiElementSink = null;
+        if (_tsfSource != null && Marshal.IsComObject(_tsfSource))
+            Marshal.ReleaseComObject(_tsfSource);
+        _tsfSource = null;
     }
 
     private void DetachTsfUiElementSink()
@@ -1394,11 +1395,7 @@ public partial class VimEditorControl : UserControl, Editor.Controls.Ime.IEditor
         }
         finally
         {
-            _tsfUiElementSinkCookie = TF_INVALID_COOKIE;
-            _tsfUiElementSink = null;
-            if (_tsfSource != null && Marshal.IsComObject(_tsfSource))
-                Marshal.ReleaseComObject(_tsfSource);
-            _tsfSource = null;
+            ReleaseTsfUiElementSource();
         }
     }
 
@@ -1430,17 +1427,8 @@ public partial class VimEditorControl : UserControl, Editor.Controls.Ime.IEditor
             if (threadMgr.GetFocus(out docMgr) < 0 || docMgr == null) return;
             if (docMgr.GetTop(out ctx) < 0 || ctx == null) return;
 
-            var source = (ITfSource)ctx; // QI ITfSource on the context
-            var sink = new TsfTextEditSink(this);
-            var iid = IID_ITfTextEditSink;
-            if (source.AdviseSink(ref iid, sink, out uint cookie) >= 0)
-            {
-                _tsfContext = ctx;
-                _tsfContextSource = source;
-                _tsfTextEditSink = sink;
-                _tsfTextEditCookie = cookie;
+            if (TryAdviseTextEditSink(ctx))
                 ctx = null; // ownership transferred to the fields; don't release below
-            }
         }
         catch
         {
@@ -1455,28 +1443,29 @@ public partial class VimEditorControl : UserControl, Editor.Controls.Ime.IEditor
         }
     }
 
+    private bool TryAdviseTextEditSink(ITfContext context)
+    {
+        var source = (ITfSource)context; // QI ITfSource on the context
+        var sink = new TsfTextEditSink(this);
+        var iid = IID_ITfTextEditSink;
+        if (source.AdviseSink(ref iid, sink, out uint cookie) < 0) return false;
+        _tsfContext = context;
+        _tsfContextSource = source;
+        _tsfTextEditSink = sink;
+        _tsfTextEditCookie = cookie;
+        return true;
+    }
+
     private void EnsureCustomTsfTextEditSink()
     {
         if (_tsfTextEditCookie != TF_INVALID_COOKIE) return;
         if (_tsfStoreContext == null) return;
 
         ITfContext? ctx = null;
-        ITfSource? source = null;
         try
         {
             ctx = (ITfContext)_tsfStoreContext;
-            source = (ITfSource)_tsfStoreContext;
-            var sink = new TsfTextEditSink(this);
-            var iid = IID_ITfTextEditSink;
-            if (source.AdviseSink(ref iid, sink, out uint cookie) >= 0)
-            {
-                _tsfContext = ctx;
-                _tsfContextSource = source;
-                _tsfTextEditSink = sink;
-                _tsfTextEditCookie = cookie;
-                ctx = null;
-                source = null;
-            }
+            if (TryAdviseTextEditSink(ctx)) ctx = null;
         }
         catch
         {
@@ -1484,8 +1473,7 @@ public partial class VimEditorControl : UserControl, Editor.Controls.Ime.IEditor
         }
         finally
         {
-            if (source != null && Marshal.IsComObject(source)) Marshal.ReleaseComObject(source);
-            if (ctx != null && !ReferenceEquals(ctx, source) && Marshal.IsComObject(ctx)) Marshal.ReleaseComObject(ctx);
+            if (ctx != null && Marshal.IsComObject(ctx)) Marshal.ReleaseComObject(ctx);
         }
     }
 
@@ -2780,20 +2768,13 @@ public partial class VimEditorControl : UserControl, Editor.Controls.Ime.IEditor
     {
         var args = new LinkClickedEventArgs(url);
         LinkClicked?.Invoke(this, args);
-        if (!args.Handled)
-        {
-            try
-            {
-                System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(url)
-                {
-                    UseShellExecute = true
-                });
-            }
-            catch (Exception ex)
-            {
-                ShowStatusMessage($"Could not open link: {ex.Message}");
-            }
-        }
+        if (!args.Handled) OpenWithShell(url, "link");
+    }
+
+    private void OpenWithShell(string target, string what)
+    {
+        try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(target) { UseShellExecute = true }); }
+        catch (Exception ex) { ShowStatusMessage($"Could not open {what}: {ex.Message}"); }
     }
 
     /// <summary>
@@ -2815,17 +2796,7 @@ public partial class VimEditorControl : UserControl, Editor.Controls.Ime.IEditor
 
         if (isDir)
         {
-            try
-            {
-                System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(path)
-                {
-                    UseShellExecute = true
-                });
-            }
-            catch (Exception ex)
-            {
-                ShowStatusMessage($"Could not open folder: {ex.Message}");
-            }
+            OpenWithShell(path, "folder");
             return;
         }
 
@@ -3273,27 +3244,21 @@ public partial class VimEditorControl : UserControl, Editor.Controls.Ime.IEditor
         if (blameLine is null)
         {
         // ── Vim editing operations ──────────────────────────────
+        void OnSelectionOrLine(string key)
+        {
+            ProcessKey(key, false, false, false);
+            if (!isVisual) ProcessKey(key, false, false, false);
+        }
+
         menu.Items.Add(MakeItem(
             isVisual ? _menuLabels.CopySelection : _menuLabels.CopyLine,
             isVisual ? "y" : "yy",
-            () =>
-            {
-                if (isVisual)
-                    ProcessKey("y", false, false, false);
-                else
-                { ProcessKey("y", false, false, false); ProcessKey("y", false, false, false); }
-            }));
+            () => OnSelectionOrLine("y")));
 
         menu.Items.Add(MakeItem(
             isVisual ? _menuLabels.CutSelection : _menuLabels.CutLine,
             isVisual ? "d" : "dd",
-            () =>
-            {
-                if (isVisual)
-                    ProcessKey("d", false, false, false);
-                else
-                { ProcessKey("d", false, false, false); ProcessKey("d", false, false, false); }
-            }));
+            () => OnSelectionOrLine("d")));
 
         menu.Items.Add(MakeItem(_menuLabels.Paste, "p",
             () => ProcessKey("p", false, false, false)));
@@ -4736,12 +4701,6 @@ public partial class VimEditorControl : UserControl, Editor.Controls.Ime.IEditor
             else if (hadCompletion)
             {
                 // Popup already visible — re-filter or close
-                var cursor = _engine.Cursor;
-                var bufLine = _engine.CurrentBuffer.Text.GetLine(cursor.Line);
-                int col = cursor.Column;
-                int wordStart = col;
-                while (wordStart > 0 && (char.IsLetterOrDigit(bufLine[wordStart - 1]) || bufLine[wordStart - 1] == '_'))
-                    wordStart--;
 
                 if (IsCompletionTrigger(ch))
                 {
@@ -4753,7 +4712,7 @@ public partial class VimEditorControl : UserControl, Editor.Controls.Ime.IEditor
                 }
                 else
                 {
-                    _lspView.FilterCompletion(bufLine[wordStart..col]);
+                    _lspView.FilterCompletion(WordBeforeCursor());
                 }
             }
             else
@@ -4810,18 +4769,19 @@ public partial class VimEditorControl : UserControl, Editor.Controls.Ime.IEditor
             // Backspace/Delete in insert with popup: re-filter
             else if (!wasPath && hadCompletion && _engine.Mode == VimMode.Insert)
             {
-                var cursor = _engine.Cursor;
-                var bufLine = _engine.CurrentBuffer.Text.GetLine(cursor.Line);
-                int col = cursor.Column;
-                int wordStart = col;
-                while (wordStart > 0 && (char.IsLetterOrDigit(bufLine[wordStart - 1]) || bufLine[wordStart - 1] == '_'))
-                    wordStart--;
-                _lspView.FilterCompletion(bufLine[wordStart..col]);
+                _lspView.FilterCompletion(WordBeforeCursor());
             }
         }
 
         UpdateInlineSuggestion();
         ArmMappingTimeout();
+    }
+
+    private string WordBeforeCursor()
+    {
+        var cursor = _engine.Cursor;
+        var line = _engine.CurrentBuffer.Text.GetLine(cursor.Line);
+        return line[WordText.StartBefore(line, cursor.Column)..cursor.Column];
     }
 
     private bool IsCompletionTrigger(char ch) =>
@@ -4909,13 +4869,7 @@ public partial class VimEditorControl : UserControl, Editor.Controls.Ime.IEditor
         // may have typed more while the async request was in flight.
         if (_lspView.CompletionVisible)
         {
-            var cursor = _engine.Cursor;
-            var bufLine = _engine.CurrentBuffer.Text.GetLine(cursor.Line);
-            int c = cursor.Column;
-            int wordStart = c;
-            while (wordStart > 0 && (char.IsLetterOrDigit(bufLine[wordStart - 1]) || bufLine[wordStart - 1] == '_'))
-                wordStart--;
-            _lspView.FilterCompletion(bufLine[wordStart..c]);
+            _lspView.FilterCompletion(WordBeforeCursor());
         }
     }
 
@@ -5004,25 +4958,26 @@ public partial class VimEditorControl : UserControl, Editor.Controls.Ime.IEditor
 
     private async Task InsertLspCompletionAsync()
     {
-        var item = _lspView.GetSelectedCompletion();
-        if (item == null) return;
+        if (_lspView.GetSelectedCompletion() is { } item)
+            InsertLspCompletion(await ResolveCompletionAsync(item));
+    }
 
-        if (_lspView.ServerSupportsCompletionResolve)
+    /// <summary>確定の前に、あとから届く詳細（import の追加など）を取り寄せる。間に合わなければ元のまま使う。</summary>
+    private async Task<LspCompletionItem> ResolveCompletionAsync(LspCompletionItem item)
+    {
+        if (!_lspView.ServerSupportsCompletionResolve) return item;
+        try
         {
-            try
-            {
-                using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
-                var resolved = await _lspView.ResolveCompletionAsync(item, cts.Token);
-                if (resolved is not null)
-                    item = MergeResolvedCompletion(item, resolved);
-            }
-            catch (OperationCanceledException)
-            {
-                // Resolution is an enhancement; the original completion remains usable.
-            }
+            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+            return await _lspView.ResolveCompletionAsync(item, cts.Token) is { } resolved
+                ? MergeResolvedCompletion(item, resolved)
+                : item;
         }
-
-        InsertLspCompletion(item);
+        catch (OperationCanceledException)
+        {
+            // Resolution is an enhancement; the original completion remains usable.
+            return item;
+        }
     }
 
     private static LspCompletionItem MergeResolvedCompletion(
@@ -5042,19 +4997,7 @@ public partial class VimEditorControl : UserControl, Editor.Controls.Ime.IEditor
     private async Task AcceptCompletionAndCommitCharacterAsync(
         LspCompletionItem item, string key, bool shift, bool alt)
     {
-        if (_lspView.ServerSupportsCompletionResolve)
-        {
-            try
-            {
-                using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
-                var resolved = await _lspView.ResolveCompletionAsync(item, cts.Token);
-                if (resolved is not null)
-                    item = MergeResolvedCompletion(item, resolved);
-            }
-            catch (OperationCanceledException) { }
-        }
-
-        InsertLspCompletion(item);
+        InsertLspCompletion(await ResolveCompletionAsync(item));
         ProcessKeyCore(key, ctrl: false, shift, alt: false);
     }
 
@@ -5074,11 +5017,8 @@ public partial class VimEditorControl : UserControl, Editor.Controls.Ime.IEditor
             // primary edit and additionalTextEdits through the same external-edit transaction
             // keeps an import insertion and the accepted completion in one Undo unit.
             var cursor = _engine.Cursor;
-            var line = _engine.CurrentBuffer.Text.GetLine(cursor.Line);
             int col = cursor.Column;
-            int wordStart = col;
-            while (wordStart > 0 && (char.IsLetterOrDigit(line[wordStart - 1]) || line[wordStart - 1] == '_'))
-                wordStart--;
+            int wordStart = WordText.StartBefore(_engine.CurrentBuffer.Text.GetLine(cursor.Line), col);
             ApplyCompletionTextEdit(item, new LspTextEdit(
                 new LspRange(new LspPosition(cursor.Line, wordStart), new LspPosition(cursor.Line, col)),
                 item.InsertText ?? item.Label));
@@ -5497,17 +5437,8 @@ public partial class VimEditorControl : UserControl, Editor.Controls.Ime.IEditor
 
         Button MakeButton(string label, bool primary)
         {
-            var b = new Button { Content = label, FontFamily = mono, FontSize = 12, Height = 28, MinWidth = 84, Margin = new Thickness(8, 0, 0, 0), Foreground = primary ? bodyBg : fg, Background = primary ? accent : _theme.CurrentLineBg, BorderThickness = new Thickness(0), Cursor = System.Windows.Input.Cursors.Hand };
-            var tpl = new System.Windows.Controls.ControlTemplate(typeof(Button));
-            var bd = new System.Windows.FrameworkElementFactory(typeof(Border));
-            bd.SetValue(Border.BackgroundProperty, new System.Windows.Data.Binding(nameof(Button.Background)) { RelativeSource = System.Windows.Data.RelativeSource.TemplatedParent });
-            bd.SetValue(Border.CornerRadiusProperty, new CornerRadius(5));
-            var cp = new System.Windows.FrameworkElementFactory(typeof(ContentPresenter));
-            cp.SetValue(FrameworkElement.HorizontalAlignmentProperty, HorizontalAlignment.Center);
-            cp.SetValue(FrameworkElement.VerticalAlignmentProperty, VerticalAlignment.Center);
-            bd.AppendChild(cp);
-            tpl.VisualTree = bd;
-            b.Template = tpl;
+            var b = new Button { Content = label, FontFamily = mono, FontSize = 12, Height = 28, MinWidth = 84, Padding = default, Margin = new Thickness(8, 0, 0, 0), Foreground = primary ? bodyBg : fg, Background = primary ? accent : _theme.CurrentLineBg, BorderThickness = new Thickness(0), Cursor = System.Windows.Input.Cursors.Hand };
+            b.Template = Rendering.PopupChrome.FlatButtonTemplate();
             return b;
         }
 
@@ -5681,115 +5612,53 @@ public partial class VimEditorControl : UserControl, Editor.Controls.Ime.IEditor
         return $"{diagnostic.Severity}: {source}{diagnostic.Message}";
     }
 
-    private async Task HandleCallHierarchyAsync()
-    {
-        if (_lspWorkspace is null || _lspView.CurrentUri is not { } uri || !_lspView.IsDocumentReady)
-        { ActiveStatusBar.UpdateStatus("Call hierarchy: LSP not connected"); return; }
-        var symbol = GetWordAtCursor();
-        ActiveStatusBar.UpdateStatus("Call hierarchy: searching…");
+    private Task HandleCallHierarchyAsync() => ShowHierarchyAsync(
+        "Call hierarchy", "no symbol found", "caller", "callee",
+        (lsp, uri, at) => lsp.PrepareCallHierarchyAsync(uri, at.Line, at.Column),
+        async (lsp, item) => ToReferences(await lsp.GetIncomingCallsAsync(item), call => CallSite(call.From, call.FromRanges)),
+        async (lsp, item) => ToReferences(await lsp.GetOutgoingCallsAsync(item), call => CallSite(call.To, call.FromRanges)));
 
-        var cursor = _engine.Cursor;
-        var item = await _lspWorkspace.PrepareCallHierarchyAsync(uri, cursor.Line, cursor.Column);
+    private Task HandleTypeHierarchyAsync() => ShowHierarchyAsync(
+        "Type hierarchy", "no type found", "supertype", "subtype",
+        (lsp, uri, at) => lsp.PrepareTypeHierarchyAsync(uri, at.Line, at.Column),
+        async (lsp, item) => ToReferences(await lsp.GetSupertypesAsync(item), type => (type.Uri, type.SelectionRange.Start)),
+        async (lsp, item) => ToReferences(await lsp.GetSubtypesAsync(item), type => (type.Uri, type.SelectionRange.Start)));
+
+    // Use first fromRange if available, else selectionRange
+    private static (string Uri, LspPosition Start) CallSite(CallHierarchyItem item, LspRange[] fromRanges) =>
+        (item.Uri, (fromRanges.Length > 0 ? fromRanges[0] : item.SelectionRange).Start);
+
+    private static List<FindReferenceItem> ToReferences<T>(T[]? items, Func<T, (string Uri, LspPosition Start)> locate) =>
+        (items ?? []).Select(locate).Select(at => new FindReferenceItem(UriToLocalPath(at.Uri), at.Start.Line, at.Start.Character)).ToList();
+
+    /// <summary>カーソル位置の項目から上（呼び出し元・基底）と下（呼び出し先・派生）を同時に集めて、1つの一覧に出す。</summary>
+    private async Task ShowHierarchyAsync<T>(string title, string notFound, string up, string down,
+        Func<ILspWorkspace, string, CursorPosition, Task<T?>> prepare,
+        Func<ILspWorkspace, T, Task<List<FindReferenceItem>>> getUp,
+        Func<ILspWorkspace, T, Task<List<FindReferenceItem>>> getDown) where T : class
+    {
+        if (_lspWorkspace is not { } lsp || _lspView.CurrentUri is not { } uri || !_lspView.IsDocumentReady)
+        { ActiveStatusBar.UpdateStatus($"{title}: LSP not connected"); return; }
+        var symbol = GetWordAtCursor();
+        ActiveStatusBar.UpdateStatus($"{title}: searching…");
+
+        var item = await prepare(lsp, uri, _engine.Cursor);
         if (item is null)
         {
-            ActiveStatusBar.UpdateStatus("Call hierarchy: no symbol found");
+            ActiveStatusBar.UpdateStatus($"{title}: {notFound}");
             return;
         }
 
-        var incomingTask = _lspWorkspace.GetIncomingCallsAsync(item);
-        var outgoingTask = _lspWorkspace.GetOutgoingCallsAsync(item);
-        await Task.WhenAll(incomingTask, outgoingTask);
-        var incoming = incomingTask.Result;
-        var outgoing = outgoingTask.Result;
-
-        var resultItems = new List<FindReferenceItem>();
-
-        if (incoming is { Length: > 0 })
-        {
-            foreach (var call in incoming)
-            {
-                // Use first fromRange if available, else selectionRange
-                int line = call.FromRanges.Length > 0
-                    ? call.FromRanges[0].Start.Line
-                    : call.From.SelectionRange.Start.Line;
-                int col = call.FromRanges.Length > 0
-                    ? call.FromRanges[0].Start.Character
-                    : call.From.SelectionRange.Start.Character;
-                resultItems.Add(new FindReferenceItem(UriToLocalPath(call.From.Uri), line, col));
-            }
-        }
-
-        if (outgoing is { Length: > 0 })
-        {
-            foreach (var call in outgoing)
-            {
-                int line = call.FromRanges.Length > 0
-                    ? call.FromRanges[0].Start.Line
-                    : call.To.SelectionRange.Start.Line;
-                int col = call.FromRanges.Length > 0
-                    ? call.FromRanges[0].Start.Character
-                    : call.To.SelectionRange.Start.Character;
-                resultItems.Add(new FindReferenceItem(UriToLocalPath(call.To.Uri), line, col));
-            }
-        }
-
+        var found = await Task.WhenAll(getUp(lsp, item), getDown(lsp, item));
+        var resultItems = found.SelectMany(items => items).ToList();
         if (resultItems.Count == 0)
         {
-            ActiveStatusBar.UpdateStatus($"Call hierarchy: no callers/callees found for '{symbol}'");
+            ActiveStatusBar.UpdateStatus($"{title}: no {up}s/{down}s found for '{symbol}'");
             return;
         }
 
-        int inCount = incoming?.Length ?? 0;
-        int outCount = outgoing?.Length ?? 0;
-        ActiveStatusBar.UpdateStatus($"Call hierarchy: {inCount} caller(s), {outCount} callee(s) for '{symbol}'");
-        FindReferencesResult?.Invoke(this, new FindReferencesResultEventArgs(resultItems, $"Call hierarchy: {symbol}"));
-    }
-
-    private async Task HandleTypeHierarchyAsync()
-    {
-        if (_lspWorkspace is null || _lspView.CurrentUri is not { } uri || !_lspView.IsDocumentReady)
-        { ActiveStatusBar.UpdateStatus("Type hierarchy: LSP not connected"); return; }
-        var symbol = GetWordAtCursor();
-        ActiveStatusBar.UpdateStatus("Type hierarchy: searching…");
-
-        var cursor = _engine.Cursor;
-        var item = await _lspWorkspace.PrepareTypeHierarchyAsync(uri, cursor.Line, cursor.Column);
-        if (item is null)
-        {
-            ActiveStatusBar.UpdateStatus("Type hierarchy: no type found");
-            return;
-        }
-
-        var supertypesTask = _lspWorkspace.GetSupertypesAsync(item);
-        var subtypesTask   = _lspWorkspace.GetSubtypesAsync(item);
-        await Task.WhenAll(supertypesTask, subtypesTask);
-        var supertypes = supertypesTask.Result;
-        var subtypes   = subtypesTask.Result;
-
-        var resultItems = new List<FindReferenceItem>();
-
-        if (supertypes is { Length: > 0 })
-        {
-            foreach (var t in supertypes)
-                resultItems.Add(new FindReferenceItem(UriToLocalPath(t.Uri), t.SelectionRange.Start.Line, t.SelectionRange.Start.Character));
-        }
-
-        if (subtypes is { Length: > 0 })
-        {
-            foreach (var t in subtypes)
-                resultItems.Add(new FindReferenceItem(UriToLocalPath(t.Uri), t.SelectionRange.Start.Line, t.SelectionRange.Start.Character));
-        }
-
-        if (resultItems.Count == 0)
-        {
-            ActiveStatusBar.UpdateStatus($"Type hierarchy: no supertypes/subtypes found for '{symbol}'");
-            return;
-        }
-
-        int superCount = supertypes?.Length ?? 0;
-        int subCount   = subtypes?.Length ?? 0;
-        ActiveStatusBar.UpdateStatus($"Type hierarchy: {superCount} supertype(s), {subCount} subtype(s) for '{symbol}'");
-        FindReferencesResult?.Invoke(this, new FindReferencesResultEventArgs(resultItems, $"Type hierarchy: {symbol}"));
+        ActiveStatusBar.UpdateStatus($"{title}: {found[0].Count} {up}(s), {found[1].Count} {down}(s) for '{symbol}'");
+        FindReferencesResult?.Invoke(this, new FindReferencesResultEventArgs(resultItems, $"{title}: {symbol}"));
     }
 
     private async Task HandleDocumentSymbolsAsync()
@@ -5890,13 +5759,22 @@ public partial class VimEditorControl : UserControl, Editor.Controls.Ime.IEditor
         FindReferencesResult?.Invoke(this, new FindReferencesResultEventArgs(items, query));
     }
 
+    private LspRange SelectionOrCursorRange()
+    {
+        var at = new LspPosition(_engine.Cursor.Line, _engine.Cursor.Column);
+        return SelectionAsLspRange() ?? new LspRange(at, at);
+    }
+
+    private void OfferCodeActions(string title, IReadOnlyList<LspCodeAction> actions)
+    {
+        _lspView.ShowCodeActions(actions);
+        ActiveStatusBar.UpdateStatus($"{title}: {actions.Count} available — j/k to select, Enter to apply, Esc to dismiss");
+    }
+
     private async Task HandleCodeActionAsync()
     {
         // 選択があれば範囲で問う。1点の要求では「メソッドの抽出」等が候補に出ない。
-        var cursor = _engine.Cursor;
-        var range = SelectionAsLspRange() ??
-            new LspRange(new LspPosition(cursor.Line, cursor.Column),
-                new LspPosition(cursor.Line, cursor.Column));
+        var range = SelectionOrCursorRange();
         IReadOnlyList<LspCodeAction> actions = [];
         if (_lspView.IsConnected)
         {
@@ -5917,16 +5795,12 @@ public partial class VimEditorControl : UserControl, Editor.Controls.Ime.IEditor
             return;
         }
 
-        _lspView.ShowCodeActions(actions);
-        ActiveStatusBar.UpdateStatus($"Code actions: {actions.Count} available — j/k to select, Enter to apply, Esc to dismiss");
+        OfferCodeActions("Code actions", actions);
     }
 
     private async Task HandleQuickFixAsync()
     {
-        var cursor = _engine.Cursor;
-        var range = SelectionAsLspRange() ??
-            new LspRange(new LspPosition(cursor.Line, cursor.Column),
-                         new LspPosition(cursor.Line, cursor.Column));
+        var range = SelectionOrCursorRange();
 
         var (actions, unavailable) = await CollectQuickFixesAsync(range, announce: true);
         if (actions is null) return;   // ホスト側で取り消された。黙って終わる。
@@ -5936,8 +5810,7 @@ public partial class VimEditorControl : UserControl, Editor.Controls.Ime.IEditor
             return;
         }
 
-        _lspView.ShowCodeActions(actions);
-        ActiveStatusBar.UpdateStatus($"Quick Fix: {actions.Count} available — j/k to select, Enter to apply, Esc to dismiss");
+        OfferCodeActions("Quick Fix", actions);
     }
 
     /// <summary>
@@ -6023,8 +5896,7 @@ public partial class VimEditorControl : UserControl, Editor.Controls.Ime.IEditor
             return;
         }
 
-        _lspView.ShowCodeActions(actions);
-        ActiveStatusBar.UpdateStatus($"Fix all (file): {actions.Count} available — j/k to select, Enter to apply, Esc to dismiss");
+        OfferCodeActions("Fix all (file)", actions);
     }
 
     private async Task ApplyCodeActionAsync(LspCodeAction action)
@@ -6188,12 +6060,10 @@ public partial class VimEditorControl : UserControl, Editor.Controls.Ime.IEditor
         var line = _engine.CurrentBuffer.Text.GetLine(cursor.Line);
         int col = Math.Min(cursor.Column, line.Length - 1);
         if (col < 0 || line.Length == 0) return "";
-        int start = col, end = col;
-        while (start > 0 && (char.IsLetterOrDigit(line[start - 1]) || line[start - 1] == '_'))
-            start--;
-        while (end < line.Length && (char.IsLetterOrDigit(line[end]) || line[end] == '_'))
+        int end = col;
+        while (end < line.Length && WordText.IsWordChar(line[end]))
             end++;
-        return line[start..end];
+        return line[WordText.StartBefore(line, col)..end];
     }
 
     /// <summary>

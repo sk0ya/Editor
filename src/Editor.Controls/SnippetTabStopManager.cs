@@ -61,9 +61,7 @@ internal sealed class SnippetTabStopManager(
         int col = cursor.Column;
 
         // Walk back over word characters to find the trigger
-        int triggerStart = col;
-        while (triggerStart > 0 && (char.IsLetterOrDigit(lineText[triggerStart - 1]) || lineText[triggerStart - 1] == '_'))
-            triggerStart--;
+        int triggerStart = WordText.StartBefore(lineText, col);
 
         if (triggerStart >= col) return false; // no word before cursor
 

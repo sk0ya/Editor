@@ -291,17 +291,7 @@ public partial class EditorCanvas
     {
         var ft = FormatText(lineText, Theme.Foreground);
         var segments = BuildColorSegments(lineIndex, lineText.Length);
-        if (segments != null)
-        {
-            foreach (var (startCol, length, brush, italic, deprecated) in segments)
-            {
-                int start = Math.Clamp(startCol, 0, lineText.Length);
-                int count = Math.Clamp(length, 0, lineText.Length - start);
-                if (count <= 0) continue;
-                if (brush != null) ft.SetForegroundBrush(brush, start, count);
-                ApplySemanticModifierStyle(ft, start, count, italic, deprecated);
-            }
-        }
+        if (segments != null) ApplySegments(ft, lineText.Length, segments);
         ApplyBracketColors(ft, lineText, brackets);
         ApplyDiagnosticDecorations(ft, lineIndex, lineText, 0, lineText.Length);
 

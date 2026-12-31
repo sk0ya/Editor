@@ -183,9 +183,6 @@ internal static class LspOverlayRenderer
 
         double totalW = ftBefore.Width + (ftHl?.Width ?? 0) + ftAfter.Width + padX * 2;
         double totalH = metrics.LineHeight + padY * 2;
-        var documentation = string.IsNullOrWhiteSpace(sig.Documentation)
-            ? []
-            : WrapDocText(metrics, theme, sig.Documentation, 320 - 20);
 
         double x = cursor.X;
         // Prefer above the cursor; fall back to below if no room
@@ -207,26 +204,7 @@ internal static class LspOverlayRenderer
         }
         dc.DrawText(ftAfter, new Point(tx, ty));
 
-        if (documentation.Count > 0)
-        {
-            const double docPadX = 10;
-            const double docPadY = 8;
-            const double docMaxW = 320;
-            const double docMaxH = 200;
-            double docW = Math.Min(docMaxW, documentation.Max(line => line.Width) + docPadX * 2);
-            double docH = Math.Min(docMaxH, documentation.Count * metrics.LineHeight + docPadY * 2);
-            double docX = x + totalW + 2;
-            double docY = y;
-            if (docX + docW > size.Width)
-                docX = x - docW - 2;
-
-            dc.DrawRectangle(PopupChrome.DocBg, PopupChrome.Border, new Rect(docX, docY, docW, docH));
-            dc.PushClip(new RectangleGeometry(new Rect(docX + 1, docY + 1, docW - 2, docH - 2)));
-            int maxLines = (int)((docH - docPadY * 2) / metrics.LineHeight);
-            for (int i = 0; i < Math.Min(maxLines, documentation.Count); i++)
-                dc.DrawText(documentation[i], new Point(docX + docPadX, docY + docPadY + i * metrics.LineHeight));
-            dc.Pop();
-        }
+        DrawDocPanel(dc, theme, metrics, sig.Documentation, size, new Rect(x, y, totalW, totalH), maxWidth: 320);
     }
 
     public static void DrawCompletionPopup(
@@ -236,87 +214,82 @@ internal static class LspOverlayRenderer
     {
         if (completionItems.Count == 0) return;
 
-        const int maxVisible = 10;
-        int scrollOffset = Math.Max(0, Math.Min(completionScrollOffset, completionItems.Count - 1));
-        int count = Math.Min(maxVisible, completionItems.Count - scrollOffset);
-
+        var (scrollOffset, count) = VisibleRows(completionScrollOffset, completionItems.Count);
         var texts = new FormattedText[count];
-        double maxW = 0;
         for (int i = 0; i < count; i++)
         {
             var item = completionItems[scrollOffset + i];
             var kind = CompletionKindLabel(item.Kind);
-            var label = item.Detail != null ? $"[{kind}] {item.Label}  {item.Detail}" : $"[{kind}] {item.Label}";
-            var ft = metrics.FormatText(label, theme.Foreground);
+            texts[i] = metrics.FormatText(item.Detail != null ? $"[{kind}] {item.Label}  {item.Detail}" : $"[{kind}] {item.Label}", theme.Foreground);
             if (item.Deprecated)
-                ft.SetTextDecorations(TextDecorations.Strikethrough);
-            texts[i] = ft;
-            maxW = Math.Max(maxW, ft.Width);
+                texts[i].SetTextDecorations(TextDecorations.Strikethrough);
         }
 
-        double rowH   = Math.Max(metrics.LineHeight, texts.Max(static t => t.Height));
-        double padX   = 8;
-        double padY   = 4;
-        double popupW = maxW + padX * 2 + 24; // 24px for kind icon column
-        double popupH = rowH * count + padY * 2;
-
-        double x = cursor.X;
-        double y = cursor.Y + metrics.LineHeight + 2;
-
-        if (x + popupW > size.Width)  x = Math.Max(textLeft, size.Width - popupW - 2);
-        if (y + popupH > size.Height) y = Math.Max(0, cursor.Y - popupH - 2);
-
-        dc.DrawRectangle(PopupChrome.Bg2, PopupChrome.Border, new Rect(x, y, popupW, popupH));
-
-        for (int i = 0; i < count; i++)
-        {
-            int itemIndex = scrollOffset + i;
-            double rowY = y + padY + rowH * i;
-            if (itemIndex == completionSelection)
-                dc.DrawRectangle(theme.SelectionBg, null, new Rect(x + 1, rowY, popupW - 2, rowH));
-
-            // Kind indicator dot
-            var kindBrush = GetCompletionKindBrush(theme, completionItems[itemIndex].Kind);
-            dc.DrawEllipse(kindBrush, null, new Point(x + padX + 4, rowY + rowH / 2), 4, 4);
-
-            dc.DrawText(texts[i], new Point(x + padX + 16, rowY + (rowH - texts[i].Height) / 2));
-        }
+        var popup = DrawListPopup(dc, theme, metrics, texts, completionSelection - scrollOffset, above: false, textLeft, size, cursor,
+            dotOf: row => GetCompletionKindBrush(theme, completionItems[scrollOffset + row].Kind));
 
         // Documentation panel for selected item
         if (completionSelection >= 0 && completionSelection < completionItems.Count)
+            DrawDocPanel(dc, theme, metrics, completionItems[completionSelection].Documentation, size, popup, maxWidth: double.PositiveInfinity);
+    }
+
+    private static (int ScrollOffset, int Count) VisibleRows(int scrollOffset, int itemCount)
+    {
+        const int maxVisible = 10;
+        scrollOffset = Math.Max(0, Math.Min(scrollOffset, itemCount - 1));
+        return (scrollOffset, Math.Min(maxVisible, itemCount - scrollOffset));
+    }
+
+    /// <summary>補完と Code Action の一覧。<paramref name="above"/> ならカーソルの上を先に試す。
+    /// <paramref name="dotOf"/> を渡すと行頭に種類の色の点を付ける。描いた枠を返す。</summary>
+    private static Rect DrawListPopup(
+        DrawingContext dc, EditorTheme theme, GlyphMetrics metrics, FormattedText[] rows, int selectedRow, bool above,
+        double textLeft, Size size, Point cursor, Func<int, Brush>? dotOf = null)
+    {
+        const double padX = 8, padY = 4;
+        double rowH   = Math.Max(metrics.LineHeight, rows.Max(static t => t.Height));
+        double popupW = rows.Max(static t => t.Width) + padX * 2 + (dotOf != null ? 24 : 16);
+        double popupH = rowH * rows.Length + padY * 2;
+        double aboveY = cursor.Y - popupH - 2, belowY = cursor.Y + metrics.LineHeight + 2;
+
+        double x = cursor.X;
+        if (x + popupW > size.Width) x = Math.Max(textLeft, size.Width - popupW - 2);
+        double y = above
+            ? aboveY < 0 ? belowY : aboveY
+            : belowY + popupH > size.Height ? Math.Max(0, aboveY) : belowY;
+
+        var bounds = new Rect(x, y, popupW, popupH);
+        dc.DrawRectangle(PopupChrome.Bg2, PopupChrome.Border, bounds);
+        for (int i = 0; i < rows.Length; i++)
         {
-            var selectedItem = completionItems[completionSelection];
-            var docText = selectedItem.Documentation;
-            if (!string.IsNullOrWhiteSpace(docText))
-            {
-                const double docPadX = 10;
-                const double docPadY = 8;
-                const double docMaxW = 320;
-                const double docMaxH = 200;
-
-                // Word-wrap documentation text
-                var docLines = WrapDocText(metrics, theme, docText, docMaxW - docPadX * 2);
-                double docLineH = metrics.LineHeight;
-                double docW = docLines.Max(l => l.Width) + docPadX * 2;
-                double docH = Math.Min(docMaxH, docLines.Count * docLineH + docPadY * 2);
-
-                double docX = x + popupW + 2;
-                double docY = y;
-
-                // Flip to left if no room on right
-                if (docX + docW > size.Width)
-                    docX = x - docW - 2;
-
-                dc.DrawRectangle(PopupChrome.DocBg, PopupChrome.Border, new Rect(docX, docY, docW, docH));
-
-                // Clip doc text to panel
-                dc.PushClip(new RectangleGeometry(new Rect(docX + 1, docY + 1, docW - 2, docH - 2)));
-                int maxLines = (int)((docH - docPadY * 2) / docLineH);
-                for (int i = 0; i < Math.Min(maxLines, docLines.Count); i++)
-                    dc.DrawText(docLines[i], new Point(docX + docPadX, docY + docPadY + i * docLineH));
-                dc.Pop();
-            }
+            double rowY = y + padY + rowH * i;
+            if (i == selectedRow)
+                dc.DrawRectangle(theme.SelectionBg, null, new Rect(x + 1, rowY, popupW - 2, rowH));
+            if (dotOf != null)
+                dc.DrawEllipse(dotOf(i), null, new Point(x + padX + 4, rowY + rowH / 2), 4, 4);
+            dc.DrawText(rows[i], new Point(x + padX + (dotOf != null ? 16 : 0), rowY + (rowH - rows[i].Height) / 2));
         }
+        return bounds;
+    }
+
+    /// <summary>ポップアップの脇に説明文を出す。右に入らなければ左へ。</summary>
+    private static void DrawDocPanel(
+        DrawingContext dc, EditorTheme theme, GlyphMetrics metrics, string? text, Size size, Rect popup, double maxWidth)
+    {
+        if (string.IsNullOrWhiteSpace(text)) return;
+
+        const double padX = 10, padY = 8, wrapWidth = 320 - padX * 2, maxHeight = 200;
+        var lines = WrapDocText(metrics, theme, text, wrapWidth);
+        double width = Math.Min(maxWidth, lines.Max(l => l.Width) + padX * 2);
+        double height = Math.Min(maxHeight, lines.Count * metrics.LineHeight + padY * 2);
+        double x = popup.Right + 2 + width > size.Width ? popup.X - width - 2 : popup.Right + 2;
+
+        dc.DrawRectangle(PopupChrome.DocBg, PopupChrome.Border, new Rect(x, popup.Y, width, height));
+        dc.PushClip(new RectangleGeometry(new Rect(x + 1, popup.Y + 1, width - 2, height - 2)));
+        int maxLines = (int)((height - padY * 2) / metrics.LineHeight);
+        for (int i = 0; i < Math.Min(maxLines, lines.Count); i++)
+            dc.DrawText(lines[i], new Point(x + padX, popup.Y + padY + i * metrics.LineHeight));
+        dc.Pop();
     }
 
     private static List<FormattedText> WrapDocText(GlyphMetrics metrics, EditorTheme theme, string text, double maxWidth)
@@ -380,42 +353,10 @@ internal static class LspOverlayRenderer
     {
         if (codeActionItems.Count == 0) return;
 
-        const int maxVisible = 10;
-        int scrollOffset = Math.Max(0, Math.Min(codeActionsScrollOffset, codeActionItems.Count - 1));
-        int count = Math.Min(maxVisible, codeActionItems.Count - scrollOffset);
-
-        var texts = new FormattedText[count];
-        double maxW = 0;
-        for (int i = 0; i < count; i++)
-        {
-            var action = codeActionItems[scrollOffset + i];
-            var label = action.Kind != null ? $"[{action.Kind}]  {action.Title}" : action.Title;
-            var ft = metrics.FormatText(label, theme.Foreground);
-            texts[i] = ft;
-            maxW = Math.Max(maxW, ft.Width);
-        }
-
-        double rowH   = Math.Max(metrics.LineHeight, texts.Max(static t => t.Height));
-        double padX   = 8;
-        double padY   = 4;
-        double popupW = maxW + padX * 2 + 16;
-        double popupH = rowH * count + padY * 2;
-
-        double x = cursor.X;
-        double y = cursor.Y - popupH - 2;  // prefer above cursor
-        if (y < 0) y = cursor.Y + metrics.LineHeight + 2;  // fall back to below
-
-        if (x + popupW > size.Width) x = Math.Max(textLeft, size.Width - popupW - 2);
-
-        dc.DrawRectangle(PopupChrome.Bg2, PopupChrome.Border, new Rect(x, y, popupW, popupH));
-
-        for (int i = 0; i < count; i++)
-        {
-            int itemIndex = scrollOffset + i;
-            double rowY = y + padY + rowH * i;
-            if (itemIndex == codeActionsSelection)
-                dc.DrawRectangle(theme.SelectionBg, null, new Rect(x + 1, rowY, popupW - 2, rowH));
-            dc.DrawText(texts[i], new Point(x + padX, rowY + (rowH - texts[i].Height) / 2));
-        }
+        var (scrollOffset, count) = VisibleRows(codeActionsScrollOffset, codeActionItems.Count);
+        var texts = codeActionItems.Skip(scrollOffset).Take(count)
+            .Select(action => metrics.FormatText(action.Kind != null ? $"[{action.Kind}]  {action.Title}" : action.Title, theme.Foreground))
+            .ToArray();
+        DrawListPopup(dc, theme, metrics, texts, codeActionsSelection - scrollOffset, above: true, textLeft, size, cursor);
     }
 }

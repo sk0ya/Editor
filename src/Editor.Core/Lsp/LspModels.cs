@@ -162,7 +162,7 @@ public static class LspDiagnosticParser
             var source = el.TryGetProperty("source", out var sourceEl) ? sourceEl.GetString() : null;
 
             diagnostic = new LspDiagnostic(
-                ParseRange(rangeEl), message, severity, source,
+                LspJson.ParseRange(rangeEl), message, severity, source,
                 ParseCode(el), ParseCodeDescription(el), ParseTags(el));
             return true;
         }
@@ -212,15 +212,20 @@ public static class LspDiagnosticParser
         }
         return tags;
     }
+}
 
-    private static LspRange ParseRange(JsonElement el)
-    {
-        var start = el.GetProperty("start");
-        var end = el.GetProperty("end");
-        return new LspRange(
-            new LspPosition(start.GetProperty("line").GetInt32(), start.GetProperty("character").GetInt32()),
-            new LspPosition(end.GetProperty("line").GetInt32(), end.GetProperty("character").GetInt32()));
-    }
+internal static class LspJson
+{
+    public static LspRange ParseRange(JsonElement el) =>
+        new(ParsePosition(el.GetProperty("start")), ParsePosition(el.GetProperty("end")));
+
+    private static LspPosition ParsePosition(JsonElement el) =>
+        new(el.GetProperty("line").GetInt32(), el.GetProperty("character").GetInt32());
+
+    /// <summary>診断レポートが「前と同じ」（<c>kind: "unchanged"</c>）か。</summary>
+    public static bool IsUnchanged(JsonElement report) =>
+        report.TryGetProperty("kind", out var kind) && kind.ValueKind == JsonValueKind.String &&
+        string.Equals(kind.GetString(), "unchanged", StringComparison.OrdinalIgnoreCase);
 }
 
 public static class LspDocumentDiagnosticParser
@@ -237,9 +242,7 @@ public static class LspDocumentDiagnosticParser
             ? resultIdEl.GetString()
             : null;
 
-        if (result.TryGetProperty("kind", out var kindEl) &&
-            kindEl.ValueKind == JsonValueKind.String &&
-            string.Equals(kindEl.GetString(), "unchanged", StringComparison.OrdinalIgnoreCase))
+        if (LspJson.IsUnchanged(result))
             return new LspDocumentDiagnosticReport([], resultId, Unchanged: true);
 
         if (!result.TryGetProperty("items", out var itemsEl) || itemsEl.ValueKind != JsonValueKind.Array)
@@ -273,9 +276,7 @@ public static class LspWorkspaceDiagnosticParser
             if (string.IsNullOrWhiteSpace(uri))
                 continue;
 
-            if (item.TryGetProperty("kind", out var kindEl) &&
-                kindEl.ValueKind == JsonValueKind.String &&
-                string.Equals(kindEl.GetString(), "unchanged", StringComparison.OrdinalIgnoreCase))
+            if (LspJson.IsUnchanged(item))
                 continue;
 
             if (!item.TryGetProperty("items", out var diagnosticsEl) ||
@@ -415,7 +416,7 @@ internal static class LspCodeLensParser
                 string? data = item.TryGetProperty("data", out var dataEl)
                     ? dataEl.GetRawText()
                     : null;
-                lenses.Add(new LspCodeLens(ParseRange(range), command, data, item.GetRawText()));
+                lenses.Add(new LspCodeLens(LspJson.ParseRange(range), command, data, item.GetRawText()));
             }
             catch
             {
@@ -444,15 +445,6 @@ internal static class LspCodeLensParser
                 arguments.Add(argument.GetRawText());
         }
         return new LspCodeActionCommand(command, title, arguments);
-    }
-
-    private static LspRange ParseRange(JsonElement el)
-    {
-        var start = el.GetProperty("start");
-        var end = el.GetProperty("end");
-        return new LspRange(
-            new LspPosition(start.GetProperty("line").GetInt32(), start.GetProperty("character").GetInt32()),
-            new LspPosition(end.GetProperty("line").GetInt32(), end.GetProperty("character").GetInt32()));
     }
 }
 
@@ -567,7 +559,7 @@ internal static class LspDocumentLinkParser
                     tooltipEl.ValueKind == JsonValueKind.String
                     ? tooltipEl.GetString()
                     : null;
-                links.Add(new LspDocumentLink(ParseRange(range), LspUri.Normalize(targetText), tooltip));
+                links.Add(new LspDocumentLink(LspJson.ParseRange(range), LspUri.Normalize(targetText), tooltip));
             }
             catch
             {
@@ -576,15 +568,6 @@ internal static class LspDocumentLinkParser
             if (links.Count >= 1000) break;
         }
         return links;
-    }
-
-    private static LspRange ParseRange(JsonElement el)
-    {
-        var start = el.GetProperty("start");
-        var end = el.GetProperty("end");
-        return new LspRange(
-            new LspPosition(start.GetProperty("line").GetInt32(), start.GetProperty("character").GetInt32()),
-            new LspPosition(end.GetProperty("line").GetInt32(), end.GetProperty("character").GetInt32()));
     }
 }
 
