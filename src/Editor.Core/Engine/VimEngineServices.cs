@@ -24,19 +24,12 @@ public sealed class VimEngineServices
     public IServiceProvider? CommandServices { get; init; }
     public Func<IClipboardProvider?>? ClipboardProviderFactory { get; init; }
 
-    public static VimEngineServices CreateIsolated() => new()
-    {
-        SyntaxLanguages = SyntaxLanguageRegistry.CreateDefault(),
-        EditAssists = new EditAssistRegistry(),
-        KeyBindings = new VimKeyBindingRegistry(),
-        NormalCommands = new NormalCommandRegistry(),
-        EditorCommands = new EditorCommandRegistry(),
-        CommandGrammar = new CommandGrammar(),
-        Formatters = new FormatterRegistry(),
-    };
+    public static VimEngineServices CreateIsolated() => Create(new FormatterRegistry());
 
-    public static VimEngineServices CreateApplication(
-        string? formatterStorePath = null) => new()
+    public static VimEngineServices CreateApplication(string? formatterStorePath = null) =>
+        Create(new FormatterRegistry(formatterStorePath ?? FormatterRegistry.DefaultStorePath()));
+
+    private static VimEngineServices Create(FormatterRegistry formatters) => new()
     {
         SyntaxLanguages = SyntaxLanguageRegistry.CreateDefault(),
         EditAssists = new EditAssistRegistry(),
@@ -44,7 +37,6 @@ public sealed class VimEngineServices
         NormalCommands = new NormalCommandRegistry(),
         EditorCommands = new EditorCommandRegistry(),
         CommandGrammar = new CommandGrammar(),
-        Formatters = new FormatterRegistry(
-            formatterStorePath ?? FormatterRegistry.DefaultStorePath()),
+        Formatters = formatters,
     };
 }

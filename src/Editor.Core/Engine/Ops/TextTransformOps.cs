@@ -325,26 +325,29 @@ internal sealed class TextTransformOps(
             var line = buf.GetLine(range.Line);
             if (line.Length <= range.StartColumn) continue;
 
-            var chars = line.ToCharArray();
-            var endColumn = Math.Min(range.EndColumn, chars.Length - 1);
-            bool changed = false;
-            for (int c = range.StartColumn; c <= endColumn; c++)
-            {
-                char converted = mode switch
-                {
-                    CaseConversion.Lower => char.ToLower(chars[c]),
-                    CaseConversion.Upper => char.ToUpper(chars[c]),
-                    _ => char.IsUpper(chars[c]) ? char.ToLower(chars[c]) : char.ToUpper(chars[c])
-                };
-                if (converted != chars[c]) { chars[c] = converted; changed = true; }
-            }
-            if (changed) buf.ReplaceLine(range.Line, new string(chars));
+            ConvertCase(buf, range.Line, range.StartColumn, range.EndColumn, mode);
         }
 
         var (startLine, _, _, _) = BlockRangeCalculator.GetBounds(selection);
         var leftColumn = BlockRangeCalculator.GetLeftColumn(selection, blockToLineEnd, lineEndStartColumn);
         moveCursor(new CursorPosition(startLine, leftColumn), events);
         emitText(events);
+    }
+
+    /// <summary>1行の <paramref name="from"/>〜<paramref name="to"/> 桁（両端を含む・行末で切る）の大文字小文字を変える。</summary>
+    private static void ConvertCase(TextBuffer buf, int lineIndex, int from, int to, CaseConversion mode)
+    {
+        var line = buf.GetLine(lineIndex);
+        var chars = line.ToCharArray();
+        for (int c = from; c <= to && c < chars.Length; c++)
+            chars[c] = mode switch
+            {
+                CaseConversion.Lower => char.ToLower(chars[c]),
+                CaseConversion.Upper => char.ToUpper(chars[c]),
+                _ => char.IsUpper(chars[c]) ? char.ToLower(chars[c]) : char.ToUpper(chars[c])
+            };
+        var converted = new string(chars);
+        if (converted != line) buf.ReplaceLine(lineIndex, converted);
     }
 
     public void ApplyCaseConversion(CursorPosition from, CursorPosition to, bool linewise, CaseConversion mode, List<VimEvent> events)
@@ -358,19 +361,7 @@ internal sealed class TextTransformOps(
             var line = buf.GetLine(l);
             int colStart = (!linewise && l == start.Line) ? start.Column : 0;
             int colEnd = (!linewise && l == end.Line) ? end.Column : line.Length - 1;
-            var chars = line.ToCharArray();
-            bool changed = false;
-            for (int c = colStart; c <= colEnd && c < chars.Length; c++)
-            {
-                char converted = mode switch
-                {
-                    CaseConversion.Lower => char.ToLower(chars[c]),
-                    CaseConversion.Upper => char.ToUpper(chars[c]),
-                    _ => char.IsUpper(chars[c]) ? char.ToLower(chars[c]) : char.ToUpper(chars[c])
-                };
-                if (converted != chars[c]) { chars[c] = converted; changed = true; }
-            }
-            if (changed) buf.ReplaceLine(l, new string(chars));
+            ConvertCase(buf, l, colStart, colEnd, mode);
         }
         moveCursor(start, events);
         emitText(events);
@@ -424,85 +415,39 @@ internal sealed class TextTransformOps(
         ToggleBlockCommentLines(startLine, endLine, block.Value.Prefix, block.Value.Suffix, events);
     }
 
-    public void ToggleLineCommentLines(int startLine, int endLine, string prefix, List<VimEvent> events)
-    {
-        var buf = bufferManager.Current.Text;
-
-        // Collect line data and detect if ALL non-empty lines are already commented
-        int count = endLine - startLine + 1;
-        var lines = new (string Raw, string Trimmed, int Indent)[count];
-        bool allCommented = true;
-        for (int i = 0; i < count; i++)
-        {
-            var raw = buf.GetLine(startLine + i);
-            var trimmed = raw.TrimStart();
-            lines[i] = (raw, trimmed, raw.Length - trimmed.Length);
-            if (trimmed.Length > 0 && !trimmed.StartsWith(prefix))
-                allCommented = false;
-        }
-
-        for (int i = 0; i < count; i++)
-        {
-            var (raw, trimmed, indent) = lines[i];
-            if (allCommented)
-            {
-                // Remove comment prefix (and one trailing space if present)
-                if (!trimmed.StartsWith(prefix)) continue;
-                string uncommented = trimmed[prefix.Length..];
-                if (uncommented.StartsWith(" ")) uncommented = uncommented[1..];
-                buf.ReplaceLine(startLine + i, raw[..indent] + uncommented);
-            }
-            else
-            {
-                // Add comment prefix; skip blank lines
-                if (trimmed.Length == 0) continue;
-                buf.ReplaceLine(startLine + i, raw[..indent] + prefix + " " + trimmed);
-            }
-        }
-
-        emitText(events);
-    }
+    public void ToggleLineCommentLines(int startLine, int endLine, string prefix, List<VimEvent> events) =>
+        ToggleCommentLines(startLine, endLine,
+            isCommented: trimmed => trimmed.StartsWith(prefix),
+            uncomment: trimmed => WithoutLeadingSpace(trimmed[prefix.Length..]),
+            comment: trimmed => prefix + " " + trimmed, events);
 
     // Per-line block-comment toggle (used by languages with no line-comment syntax, e.g.
     // CSS's /* */ or XML/Markdown's <!-- -->): each non-empty line is individually wrapped
     // in open/close delimiters, mirroring the line-comment toggle's per-line semantics.
-    public void ToggleBlockCommentLines(int startLine, int endLine, string open, string close, List<VimEvent> events)
+    public void ToggleBlockCommentLines(int startLine, int endLine, string open, string close, List<VimEvent> events) =>
+        ToggleCommentLines(startLine, endLine,
+            isCommented: trimmed => trimmed.Length >= open.Length + close.Length && trimmed.StartsWith(open) && trimmed.EndsWith(close),
+            uncomment: trimmed =>
+            {
+                var inner = WithoutLeadingSpace(trimmed[open.Length..^close.Length]);
+                return inner.EndsWith(" ") ? inner[..^1] : inner;
+            },
+            comment: trimmed => open + " " + trimmed + " " + close, events);
+
+    private static string WithoutLeadingSpace(string text) => text.StartsWith(" ") ? text[1..] : text;
+
+    /// <summary>空でない行が全部コメントなら外し、そうでなければ空でない行に付ける。字下げは残す。</summary>
+    private void ToggleCommentLines(int startLine, int endLine,
+        Func<string, bool> isCommented, Func<string, string> uncomment, Func<string, string> comment, List<VimEvent> events)
     {
         var buf = bufferManager.Current.Text;
-
-        bool IsWrapped(string trimmed) =>
-            trimmed.Length >= open.Length + close.Length &&
-            trimmed.StartsWith(open) && trimmed.EndsWith(close);
-
-        int count = endLine - startLine + 1;
-        var lines = new (string Raw, string Trimmed, int Indent)[count];
-        bool allCommented = true;
-        for (int i = 0; i < count; i++)
-        {
-            var raw = buf.GetLine(startLine + i);
-            var trimmed = raw.TrimStart();
-            lines[i] = (raw, trimmed, raw.Length - trimmed.Length);
-            if (trimmed.Length > 0 && !IsWrapped(trimmed))
-                allCommented = false;
-        }
-
-        for (int i = 0; i < count; i++)
-        {
-            var (raw, trimmed, indent) = lines[i];
-            if (allCommented)
-            {
-                if (!IsWrapped(trimmed)) continue;
-                string inner = trimmed[open.Length..^close.Length];
-                if (inner.StartsWith(" ")) inner = inner[1..];
-                if (inner.EndsWith(" ")) inner = inner[..^1];
-                buf.ReplaceLine(startLine + i, raw[..indent] + inner);
-            }
-            else
-            {
-                if (trimmed.Length == 0) continue;
-                buf.ReplaceLine(startLine + i, raw[..indent] + open + " " + trimmed + " " + close);
-            }
-        }
+        var lines = Enumerable.Range(startLine, endLine - startLine + 1)
+            .Select(line => (Line: line, Raw: buf.GetLine(line)))
+            .Select(l => (l.Line, Indent: l.Raw[..^l.Raw.TrimStart().Length], Text: l.Raw.TrimStart()))
+            .Where(l => l.Text.Length > 0).ToList();
+        var toggle = lines.All(l => isCommented(l.Text)) ? uncomment : comment;
+        foreach (var (line, indent, text) in lines)
+            buf.ReplaceLine(line, indent + toggle(text));
 
         emitText(events);
     }

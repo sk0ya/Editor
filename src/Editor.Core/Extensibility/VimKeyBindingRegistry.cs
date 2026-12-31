@@ -98,7 +98,7 @@ public sealed class VimKeyBindingRegistry
             var entry = new Entry(++_nextId, descriptor, strokes, handler);
             _entries.Add(entry);
             RebuildTable();
-            return new Registration(() => Remove(entry));
+            return new RegistrationHandle(() => Remove(entry));
         }
     }
 
@@ -137,16 +137,6 @@ public sealed class VimKeyBindingRegistry
         }
 
         return new Match(exact, prefix, exact is not null && prefix);
-    }
-
-    private IEnumerable<Entry> ActiveEntries(VimMode mode)
-    {
-        var flag = ToModeSet(mode);
-        // Newer registrations win, which gives Replace registrations stack semantics.
-        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        for (int i = _entries.Count - 1; i >= 0; i--)
-            if (seen.Add(_entries[i].Descriptor.Id) && (_entries[i].Descriptor.Modes & flag) != 0)
-                yield return _entries[i];
     }
 
     private static bool StartsWith(IReadOnlyList<VimKeyStroke> candidate, IReadOnlyList<VimKeyStroke> input)
@@ -221,9 +211,4 @@ public sealed class VimKeyBindingRegistry
     private static int RegistrationPriority(long registrationId) =>
         registrationId >= int.MaxValue ? int.MaxValue : (int)registrationId;
 
-    private sealed class Registration(Action action) : IDisposable
-    {
-        private Action? _action = action;
-        public void Dispose() => Interlocked.Exchange(ref _action, null)?.Invoke();
-    }
 }

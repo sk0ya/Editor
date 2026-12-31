@@ -108,7 +108,7 @@ internal sealed class CommandTable<TKey, TContext, TResult>
             var entry = candidate with { RegistrationId = ++_nextId };
             _entries.Add(entry);
             _dirty = true;
-            return new Registration(() => Remove(entry.RegistrationId));
+            return new RegistrationHandle(() => Remove(entry.RegistrationId));
         }
     }
 
@@ -158,9 +158,4 @@ internal sealed class CommandTable<TKey, TContext, TResult>
         _dirty = false;
     }
 
-    private sealed class Registration(Action remove) : IDisposable
-    {
-        private Action? _remove = remove;
-        public void Dispose() => Interlocked.Exchange(ref _remove, null)?.Invoke();
-    }
 }

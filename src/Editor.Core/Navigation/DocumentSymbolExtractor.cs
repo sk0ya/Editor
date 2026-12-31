@@ -208,7 +208,7 @@ public static class DocumentSymbolExtractor
     private static IReadOnlyList<DocumentSymbol> ExtractMarkdown(string[] lines)
     {
         var roots = new List<Node>();
-        var stack = new Stack<(Node Node, int Level)>();
+        var stack = new Stack<(Node Node, int Depth)>();
         bool inFence = false;
         string fence = "";
 
@@ -235,21 +235,36 @@ public static class DocumentSymbolExtractor
             if (name.Length == 0) continue;
 
             // A heading closes all open headings at the same or deeper level.
-            while (stack.Count > 0 && stack.Peek().Level >= level)
-            {
-                var (closed, _) = stack.Pop();
-                if (closed.EndLine < closed.StartLine) closed.EndLine = Math.Max(closed.StartLine, i - 1);
-            }
+            CloseTo(stack, level, i);
 
             int indent = line.Length - trimmed.Length;
             var node = new Node { Name = name, Kind = SymbolKind.String, StartLine = i, NameCol = indent };
-            var parent = stack.Count > 0 ? stack.Peek().Node : null;
-            if (parent != null) parent.Children.Add(node); else roots.Add(node);
-            stack.Push((node, level));
+            Open(roots, stack, node, level);
         }
 
+        return Finish(roots, stack, lines.Length);
+    }
+
+    // 見出しの深さ・字下げで入れ子を作る言語の共通部分。スタックは「いま開いている節」。
+    private static void CloseTo(Stack<(Node Node, int Depth)> stack, int depth, int line)
+    {
+        while (stack.Count > 0 && stack.Peek().Depth >= depth)
+        {
+            var closed = stack.Pop().Node;
+            if (closed.EndLine < closed.StartLine) closed.EndLine = Math.Max(closed.StartLine, line - 1);
+        }
+    }
+
+    private static void Open(List<Node> roots, Stack<(Node Node, int Depth)> stack, Node node, int depth)
+    {
+        (stack.Count > 0 ? stack.Peek().Node.Children : roots).Add(node);
+        stack.Push((node, depth));
+    }
+
+    private static IReadOnlyList<DocumentSymbol> Finish(List<Node> roots, Stack<(Node Node, int Depth)> stack, int lineCount)
+    {
         foreach (var (n, _) in stack)
-            if (n.EndLine < n.StartLine) n.EndLine = lines.Length - 1;
+            if (n.EndLine < n.StartLine) n.EndLine = lineCount - 1;
 
         return roots.Select(ToSymbol).ToList();
     }
@@ -258,7 +273,7 @@ public static class DocumentSymbolExtractor
     private static IReadOnlyList<DocumentSymbol> ExtractPython(string[] lines)
     {
         var roots = new List<Node>();
-        var stack = new Stack<(Node Node, int Indent)>();
+        var stack = new Stack<(Node Node, int Depth)>();
 
         for (int i = 0; i < lines.Length; i++)
         {
@@ -269,11 +284,7 @@ public static class DocumentSymbolExtractor
             var trimmed = line[indent..];
 
             // Close blocks we've dedented out of.
-            while (stack.Count > 0 && indent <= stack.Peek().Indent)
-            {
-                var (closed, _) = stack.Pop();
-                if (closed.EndLine < closed.StartLine) closed.EndLine = Math.Max(closed.StartLine, i - 1);
-            }
+            CloseTo(stack, indent, i);
 
             Node? node = null;
             var cls = PyClassRx.Match(trimmed);
@@ -285,16 +296,11 @@ public static class DocumentSymbolExtractor
 
             if (node != null)
             {
-                var parent = stack.Count > 0 ? stack.Peek().Node : null;
-                if (parent != null) parent.Children.Add(node); else roots.Add(node);
-                stack.Push((node, indent));
+                Open(roots, stack, node, indent);
             }
         }
 
-        foreach (var (n, _) in stack)
-            if (n.EndLine < n.StartLine) n.EndLine = lines.Length - 1;
-
-        return roots.Select(ToSymbol).ToList();
+        return Finish(roots, stack, lines.Length);
     }
     // ── XML / XAML (tag nesting) ──
 

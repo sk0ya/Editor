@@ -291,31 +291,7 @@ public class VimConfig
         {
             var ch = line[i];
 
-            if (quote != '\0')
-            {
-                if (quote == '"' && escaped)
-                {
-                    escaped = false;
-                    continue;
-                }
-
-                if (quote == '"' && ch == '\\')
-                {
-                    escaped = true;
-                    continue;
-                }
-
-                if (quote == '\'' && ch == '\'' && i + 1 < line.Length && line[i + 1] == '\'')
-                {
-                    i++;
-                    continue;
-                }
-
-                if (ch == quote)
-                    quote = '\0';
-
-                continue;
-            }
+            if (SkipQuoted(line, ref i, ref quote, ref escaped)) continue;
 
             if (ch == '\'')
             {
@@ -828,20 +804,6 @@ public class VimConfig
 
         value = EvalLetExpression(expr);
         return true;
-    }
-
-    private static bool IsMapLeaderLetCommand(string cmd)
-    {
-        if (!cmd.StartsWith("let ", StringComparison.OrdinalIgnoreCase))
-            return false;
-
-        var rest = cmd[3..].Trim();
-        var eqIdx = rest.IndexOf('=');
-        if (eqIdx < 0)
-            return rest.Equals("mapleader", StringComparison.OrdinalIgnoreCase);
-
-        var name = rest[..eqIdx].Trim();
-        return name.Equals("mapleader", StringComparison.OrdinalIgnoreCase);
     }
 
     private string EvalLetExpression(string expr)

@@ -80,20 +80,27 @@ internal static class VimScript
             return false;
 
         var rest = line.Length > restStart ? line[restStart..].Trim() : "";
-        var openParen = rest.IndexOf('(');
-        if (openParen <= 0 || !rest.EndsWith(')'))
+        return TryParseNameAndList(rest, out name, out parameters);
+    }
+
+    /// <summary><c>name(a, b)</c> を名前と中身へ分ける。空の項目があれば false。</summary>
+    private static bool TryParseNameAndList(string text, out string name, out IReadOnlyList<string> items)
+    {
+        name = "";
+        items = [];
+        var openParen = text.IndexOf('(');
+        if (openParen <= 0 || !text.EndsWith(')'))
             return false;
 
-        name = rest[..openParen].Trim();
-        var rawParameters = rest[(openParen + 1)..^1].Trim();
-        if (rawParameters.Length == 0)
+        name = text[..openParen].Trim();
+        var content = text[(openParen + 1)..^1].Trim();
+        if (content.Length == 0)
             return true;
-
-        if (!TrySplitCommaSeparated(rawParameters, out var parts))
+        if (!TrySplitCommaSeparated(content, out var parts))
             return false;
 
-        parameters = parts.Select(p => p.Trim()).Where(p => p.Length > 0).ToArray();
-        return parameters.Count == parts.Count;
+        items = parts.Select(p => p.Trim()).ToArray();
+        return items.All(item => item.Length > 0);
     }
 
     public static bool TryParseCallCommand(string cmd, out string name, out IReadOnlyList<string> arguments)
@@ -106,20 +113,7 @@ internal static class VimScript
             return false;
 
         var rest = cmd.Length > 4 ? cmd[4..].Trim() : "";
-        var openParen = rest.IndexOf('(');
-        if (openParen <= 0 || !rest.EndsWith(')'))
-            return false;
-
-        name = rest[..openParen].Trim();
-        var rawArguments = rest[(openParen + 1)..^1].Trim();
-        if (rawArguments.Length == 0)
-            return true;
-
-        if (!TrySplitCommaSeparated(rawArguments, out var parts))
-            return false;
-
-        arguments = parts.Select(p => p.Trim()).ToArray();
-        return arguments.All(arg => arg.Length > 0);
+        return TryParseNameAndList(rest, out name, out arguments);
     }
 
     public static (int ElseIndex, int EndifIndex) FindIfBlock(IReadOnlyList<string> lines, int ifIndex, int end)
@@ -231,30 +225,7 @@ internal static class VimScript
         for (var index = 0; index < content.Length; index++)
         {
             var ch = content[index];
-            if (quote != '\0')
-            {
-                if (quote == '"' && escaped)
-                {
-                    escaped = false;
-                    continue;
-                }
-
-                if (quote == '"' && ch == '\\')
-                {
-                    escaped = true;
-                    continue;
-                }
-
-                if (quote == '\'' && ch == '\'' && index + 1 < content.Length && content[index + 1] == '\'')
-                {
-                    index++;
-                    continue;
-                }
-
-                if (ch == quote)
-                    quote = '\0';
-                continue;
-            }
+            if (SkipQuoted(content, ref index, ref quote, ref escaped)) continue;
 
             if (ch is '\'' or '"')
             {
@@ -278,6 +249,23 @@ internal static class VimScript
         items.Add(content[start..]);
         return true;
     }
+
+    /// <summary>引用符の中なら1文字ぶん進めて true（"" は \ の次を、'' は '' を文字として飛ばす）。外なら何もせず false。</summary>
+    public static bool SkipQuoted(string text, ref int index, ref char quote, ref bool escaped)
+    {
+        if (quote == '\0') return false;
+        var ch = text[index];
+        if (escaped) escaped = false;
+        else if (quote == '"' && ch == '\\') escaped = true;
+        else if (quote == '\'' && ch == '\'' && index + 1 < text.Length && text[index + 1] == '\'') index++;
+        else if (ch == quote) quote = '\0';
+        return true;
+    }
+
+    /// <summary><c>:let mapleader …</c> か。</summary>
+    public static bool IsMapLeaderLetCommand(string cmd) =>
+        cmd.StartsWith("let ", StringComparison.OrdinalIgnoreCase) &&
+        cmd[3..].Split('=', 2)[0].Trim().Equals("mapleader", StringComparison.OrdinalIgnoreCase);
 
     public static bool IsValidVariableName(string name)
     {

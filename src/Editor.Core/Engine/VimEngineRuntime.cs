@@ -3155,14 +3155,7 @@ internal sealed partial class VimEngineRuntime
                 }
                 if (key == "i")
                 {
-                    if (_mode == VimMode.Visual)
-                    {
-                        _pendingInput.Begin(new PendingInputState.VisualTextObject('i', 1));
-                    }
-                    else
-                    {
-                        _pendingInput.Begin(new PendingInputState.UnsupportedVisualTextObject());
-                    }
+                    BeginVisualTextObject('i');
                     return;
                 }
                 break;
@@ -3175,14 +3168,7 @@ internal sealed partial class VimEngineRuntime
                 }
                 break;
             case "a":
-                if (_mode == VimMode.Visual)
-                {
-                    _pendingInput.Begin(new PendingInputState.VisualTextObject('a', 1));
-                }
-                else
-                {
-                    _pendingInput.Begin(new PendingInputState.UnsupportedVisualTextObject());
-                }
+                BeginVisualTextObject('a');
                 return;
             // Operators on selection
             case "d":
@@ -3515,24 +3501,13 @@ internal sealed partial class VimEngineRuntime
 
     private void BackspaceCmd(bool isSearch, List<VimEvent> events)
     {
-        if (_cmdText.Length == 0)
-        {
-            // 空の欄で Backspace はコマンドラインを抜ける（Vim と同じ）
-            if (isSearch)
-            {
-                MoveCursor(_searchOps.PreSearchCursor, events);
-                events.Add(new SearchResultChangedEvent("", 0));
-            }
-            ChangeMode(VimMode.Normal, events);
-            EmitCmdLine(events);
-            return;
-        }
         int pos = CmdPos;
         if (pos > 0)
         {
             _cmdText = _cmdText.Remove(pos - 1, 1);
             _cmdPos = pos - 1;
         }
+        // 空になったら（空の欄で押したときも）コマンドラインを抜ける（Vim と同じ）
         if (_cmdText.Length == 0)
         {
             if (isSearch)
@@ -4172,38 +4147,28 @@ internal sealed partial class VimEngineRuntime
         EmitText(events);
     }
 
-    private void ExecuteUndo(List<VimEvent> events)
-    {
-        // 読み取り専用の面では履歴も動かさない（ホストが読み取り専用にする前の編集が残っていても）。
-        if (BlockedReadOnly(events)) return;
-        var vbuf = _bufferManager.Current;
-        var state = vbuf.Undo.Undo(vbuf.Text, _cursor);
-        if (state != null)
-        {
-            _cursor = vbuf.Text.ClampCursor(state.Cursor);
-            vbuf.Folds.Clear();
-            EmitText(events);
-            events.Add(new FoldsChangedEvent());
-            EmitStatus(events, "1 change undone");
-        }
-        else EmitStatus(events, "Already at oldest change");
-    }
+    private void BeginVisualTextObject(char kind) => _pendingInput.Begin(_mode == VimMode.Visual
+        ? new PendingInputState.VisualTextObject(kind, 1)
+        : new PendingInputState.UnsupportedVisualTextObject());
 
-    private void ExecuteRedo(List<VimEvent> events)
+    private void ExecuteUndo(List<VimEvent> events) =>
+        StepHistory(undo => undo.Undo, "1 change undone", "Already at oldest change", events);
+
+    private void ExecuteRedo(List<VimEvent> events) =>
+        StepHistory(undo => undo.Redo, "1 change redone", "Already at newest change", events);
+
+    private void StepHistory(Func<UndoManager, Func<TextBuffer, CursorPosition, UndoState?>> step,
+        string done, string atEnd, List<VimEvent> events)
     {
         // 読み取り専用の面では履歴も動かさない（ホストが読み取り専用にする前の編集が残っていても）。
         if (BlockedReadOnly(events)) return;
         var vbuf = _bufferManager.Current;
-        var state = vbuf.Undo.Redo(vbuf.Text, _cursor);
-        if (state != null)
-        {
-            _cursor = vbuf.Text.ClampCursor(state.Cursor);
-            vbuf.Folds.Clear();
-            EmitText(events);
-            events.Add(new FoldsChangedEvent());
-            EmitStatus(events, "1 change redone");
-        }
-        else EmitStatus(events, "Already at newest change");
+        if (step(vbuf.Undo)(vbuf.Text, _cursor) is not { } state) { EmitStatus(events, atEnd); return; }
+        _cursor = vbuf.Text.ClampCursor(state.Cursor);
+        vbuf.Folds.Clear();
+        EmitText(events);
+        events.Add(new FoldsChangedEvent());
+        EmitStatus(events, done);
     }
 
     private void AutoIndentRange(int start, int end, List<VimEvent> events) { EmitText(events); }

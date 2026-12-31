@@ -327,20 +327,8 @@ public class UndoManager
         foreach (var state in states)
         {
             if (++count > limits.MaxStates) return "Undo history has too many states.";
-            if (state?.Lines == null || state.Lines.Length == 0 || state.Lines.Length > limits.MaxLinesPerState)
-                return "Undo history contains an invalid line collection.";
-            long characters = 0;
-            foreach (var line in state.Lines)
-            {
-                if (line == null || line.Contains('\n') || line.Contains('\r')) return "Undo history contains an invalid line.";
-                characters += line.Length;
-                if (characters > limits.MaxCharactersPerState) return "An undo state exceeds the character limit.";
-            }
-            if (state.ChangeNumber <= 0) return "Undo history contains an invalid change number.";
-            if (state.Timestamp == default) return "Undo history contains an invalid timestamp.";
+            if (ValidateState(state, limits) is { } stateError) return stateError;
             if (!allChangeNumbers.Add(state.ChangeNumber)) return "Undo history contains duplicate change numbers.";
-            if (state.Cursor.Line < 0 || state.Cursor.Line >= state.Lines.Length || state.Cursor.Column < 0 ||
-                state.Cursor.Column > state.Lines[state.Cursor.Line].Length) return "Undo history contains an invalid cursor.";
             maxChange = Math.Max(maxChange, state.ChangeNumber);
         }
         if (d.NextChangeNumber < maxChange || d.NextChangeNumber < 0 || d.CurrentChangeNumber < 0 || d.CurrentChangeNumber > d.NextChangeNumber)
@@ -356,16 +344,16 @@ public class UndoManager
         foreach (var branch in d.Branches)
             if (branch == null || branch.States == null || branch.States.Count == 0 || branch.ForkChangeNumber < 0 ||
                 branch.ForkChangeNumber > d.NextChangeNumber) return "Undo history contains an invalid branch.";
-        if (!ValidateDescendingTopFirst(d.Undo) || !ValidateAscendingTopFirst(d.Redo))
+        if (!IsStrictlyOrdered(d.Undo, descending: true) || !IsStrictlyOrdered(d.Redo))
             return "Undo history contains an invalid stack ordering.";
         foreach (var branch in d.Branches)
-            if (!ValidateForwardSequence(branch.States)) return "Undo history contains an invalid branch ordering.";
+            if (!IsStrictlyOrdered(branch.States)) return "Undo history contains an invalid branch ordering.";
         return null;
     }
 
-    private static string? ValidateState(UndoState state, UndoPersistenceLimits limits)
+    private static string? ValidateState(UndoState? state, UndoPersistenceLimits limits)
     {
-        if (state.Lines == null || state.Lines.Length == 0 || state.Lines.Length > limits.MaxLinesPerState)
+        if (state?.Lines == null || state.Lines.Length == 0 || state.Lines.Length > limits.MaxLinesPerState)
             return "Undo history contains an invalid line collection.";
         long characters = 0;
         foreach (var line in state.Lines)
@@ -374,35 +362,17 @@ public class UndoManager
             characters += line.Length;
             if (characters > limits.MaxCharactersPerState) return "An undo state exceeds the character limit.";
         }
-        if (state.ChangeNumber <= 0 || state.Timestamp == default) return "Undo history contains an invalid current state.";
+        if (state.ChangeNumber <= 0) return "Undo history contains an invalid change number.";
+        if (state.Timestamp == default) return "Undo history contains an invalid timestamp.";
         if (state.Cursor.Line < 0 || state.Cursor.Line >= state.Lines.Length || state.Cursor.Column < 0 ||
             state.Cursor.Column > state.Lines[state.Cursor.Line].Length) return "Undo history contains an invalid cursor.";
         return null;
     }
 
-    private static bool ValidateDescendingTopFirst(IReadOnlyList<UndoState> states)
-    {
-        var ids = new HashSet<int>();
-        for (var i = 0; i < states.Count; i++)
-            if (!ids.Add(states[i].ChangeNumber) || (i > 0 && states[i - 1].ChangeNumber <= states[i].ChangeNumber)) return false;
-        return true;
-    }
-
-    private static bool ValidateAscendingTopFirst(IReadOnlyList<UndoState> states)
-    {
-        var ids = new HashSet<int>();
-        for (var i = 0; i < states.Count; i++)
-            if (!ids.Add(states[i].ChangeNumber) || (i > 0 && states[i - 1].ChangeNumber >= states[i].ChangeNumber)) return false;
-        return true;
-    }
-
-    private static bool ValidateForwardSequence(IReadOnlyList<UndoState> states)
-    {
-        var ids = new HashSet<int>();
-        for (var i = 0; i < states.Count; i++)
-            if (!ids.Add(states[i].ChangeNumber) || (i > 0 && states[i - 1].ChangeNumber >= states[i].ChangeNumber)) return false;
-        return true;
-    }
+    private static bool IsStrictlyOrdered(IReadOnlyList<UndoState> states, bool descending = false) =>
+        states.Zip(states.Skip(1)).All(p => descending
+            ? p.First.ChangeNumber > p.Second.ChangeNumber
+            : p.First.ChangeNumber < p.Second.ChangeNumber);
 
     public void Snapshot(TextBuffer buffer, CursorPosition cursor)
     {
@@ -438,22 +408,16 @@ public class UndoManager
         _redoStack.Clear();
     }
 
-    public UndoState? Undo(TextBuffer buffer, CursorPosition currentCursor)
-    {
-        if (!CanUndo) return null;
-        var state = _undoStack.Pop();
-        _redoStack.Push(new UndoState(buffer.Snapshot(), currentCursor, state.ChangeNumber, state.Timestamp));
-        buffer.RestoreSnapshot(state.Lines);
-        _currentChangeNumber = state.ChangeNumber;
-        _currentState = CloneState(state);
-        return state;
-    }
+    public UndoState? Undo(TextBuffer buffer, CursorPosition currentCursor) => Step(_undoStack, _redoStack, buffer, currentCursor);
 
-    public UndoState? Redo(TextBuffer buffer, CursorPosition currentCursor)
+    public UndoState? Redo(TextBuffer buffer, CursorPosition currentCursor) => Step(_redoStack, _undoStack, buffer, currentCursor);
+
+    /// <summary>片方の山から1つ取り出して本文へ戻し、いまの本文をもう片方へ積む。</summary>
+    private UndoState? Step(Stack<UndoState> from, Stack<UndoState> to, TextBuffer buffer, CursorPosition currentCursor)
     {
-        if (!CanRedo) return null;
-        var state = _redoStack.Pop();
-        _undoStack.Push(new UndoState(buffer.Snapshot(), currentCursor, state.ChangeNumber, state.Timestamp));
+        if (from.Count == 0) return null;
+        var state = from.Pop();
+        to.Push(new UndoState(buffer.Snapshot(), currentCursor, state.ChangeNumber, state.Timestamp));
         buffer.RestoreSnapshot(state.Lines);
         _currentChangeNumber = state.ChangeNumber;
         _currentState = CloneState(state);
@@ -462,19 +426,19 @@ public class UndoManager
 
     public UndoTraversalResult Earlier(TextBuffer buffer, CursorPosition currentCursor, int count)
     {
-        return MoveEarlier(buffer, currentCursor, () => count-- > 0);
+        return Move(Undo, buffer, currentCursor, _ => count-- > 0);
     }
 
     public UndoTraversalResult Later(TextBuffer buffer, CursorPosition currentCursor, int count)
     {
-        return MoveLater(buffer, currentCursor, () => count-- > 0);
+        return Move(Redo, buffer, currentCursor, _ => count-- > 0);
     }
 
     public UndoTraversalResult Earlier(TextBuffer buffer, CursorPosition currentCursor, TimeSpan age)
     {
         if (_undoStack.Count == 0) return new UndoTraversalResult(0, null);
         var target = _undoStack.Peek().Timestamp - age;
-        return MoveEarlier(buffer, currentCursor, () => _undoStack.Count > 0 && _undoStack.Peek().Timestamp > target);
+        return Move(Undo, buffer, currentCursor, _ => _undoStack.Count > 0 && _undoStack.Peek().Timestamp > target);
     }
 
     public UndoTraversalResult Later(TextBuffer buffer, CursorPosition currentCursor, TimeSpan age)
@@ -484,40 +448,22 @@ public class UndoManager
             ? _undoStack.Peek().Timestamp
             : _redoStack.Peek().Timestamp - TimeSpan.FromTicks(1);
         var target = currentTimestamp + age;
-        return MoveLater(buffer, currentCursor, () => _redoStack.Count > 0 && _redoStack.Peek().Timestamp <= target);
+        return Move(Redo, buffer, currentCursor, _ => _redoStack.Count > 0 && _redoStack.Peek().Timestamp <= target);
     }
 
-    private UndoTraversalResult MoveEarlier(TextBuffer buffer, CursorPosition currentCursor, Func<bool> shouldContinue)
+    /// <summary><paramref name="step"/> を、行き止まりか <paramref name="shouldContinue"/>（直前に戻した状態を受け取る）が
+    /// false になるまで繰り返す。</summary>
+    private static UndoTraversalResult Move(
+        Func<TextBuffer, CursorPosition, UndoState?> step, TextBuffer buffer, CursorPosition cursor, Func<UndoState?, bool> shouldContinue)
     {
         var count = 0;
         UndoState? last = null;
-        var cursor = currentCursor;
-
-        while (CanUndo && shouldContinue())
+        while (shouldContinue(last) && step(buffer, cursor) is { } state)
         {
-            last = Undo(buffer, cursor);
-            if (last == null) break;
-            cursor = buffer.ClampCursor(last.Cursor);
+            last = state;
+            cursor = buffer.ClampCursor(state.Cursor);
             count++;
         }
-
-        return new UndoTraversalResult(count, last);
-    }
-
-    private UndoTraversalResult MoveLater(TextBuffer buffer, CursorPosition currentCursor, Func<bool> shouldContinue)
-    {
-        var count = 0;
-        UndoState? last = null;
-        var cursor = currentCursor;
-
-        while (CanRedo && shouldContinue())
-        {
-            last = Redo(buffer, cursor);
-            if (last == null) break;
-            cursor = buffer.ClampCursor(last.Cursor);
-            count++;
-        }
-
         return new UndoTraversalResult(count, last);
     }
 
@@ -660,25 +606,13 @@ public class UndoManager
     public UndoTraversalResult? JumpToChangeNumber(int changeNumber, TextBuffer buffer, CursorPosition currentCursor)
     {
         if (changeNumber == 0)
-        {
-            var cursor = currentCursor;
-            UndoState? last = null;
-            var count = 0;
-            while (CanUndo)
-            {
-                last = Undo(buffer, cursor);
-                if (last == null) break;
-                cursor = buffer.ClampCursor(last.Cursor);
-                count++;
-            }
-            return new UndoTraversalResult(count, last);
-        }
+            return Move(Undo, buffer, currentCursor, _ => true);
 
         if (_undoStack.Any(s => s.ChangeNumber == changeNumber))
-            return UndoUntil(buffer, currentCursor, changeNumber);
+            return Move(Undo, buffer, currentCursor, last => last?.ChangeNumber != changeNumber);
 
         if (_redoStack.Any(s => s.ChangeNumber == changeNumber))
-            return RedoUntil(buffer, currentCursor, changeNumber);
+            return Move(Redo, buffer, currentCursor, last => last?.ChangeNumber != changeNumber);
 
         for (int i = 0; i < _archivedBranches.Count; i++)
         {
@@ -691,7 +625,7 @@ public class UndoManager
             if (!TryReachForkPoint(branch.ForkChangeNumber, buffer, ref cursor)) return null;
             if (!SwitchToBranch(i, buffer, cursor)) return null;
 
-            var result = RedoUntil(buffer, cursor, changeNumber);
+            var result = Move(Redo, buffer, cursor, last => last?.ChangeNumber != changeNumber);
             return result.State != null && result.State.ChangeNumber == changeNumber ? result : null;
         }
 
@@ -706,54 +640,16 @@ public class UndoManager
 
         if (forkChangeNumber == 0 || _undoStack.Any(s => s.ChangeNumber == forkChangeNumber))
         {
-            while (CanUndo && !AtFork())
-            {
-                var state = Undo(buffer, cursor);
-                if (state == null) break;
-                cursor = buffer.ClampCursor(state.Cursor);
-            }
+            var result = Move(Undo, buffer, cursor, _ => !AtFork());
+            if (result.State != null) cursor = buffer.ClampCursor(result.State.Cursor);
         }
         else if (_redoStack.Any(s => s.ChangeNumber == forkChangeNumber))
         {
-            while (CanRedo && !AtFork())
-            {
-                var state = Redo(buffer, cursor);
-                if (state == null) break;
-                cursor = buffer.ClampCursor(state.Cursor);
-            }
+            var result = Move(Redo, buffer, cursor, _ => !AtFork());
+            if (result.State != null) cursor = buffer.ClampCursor(result.State.Cursor);
         }
 
         return AtFork();
-    }
-
-    private UndoTraversalResult UndoUntil(TextBuffer buffer, CursorPosition currentCursor, int changeNumber)
-    {
-        var cursor = currentCursor;
-        UndoState? last = null;
-        var count = 0;
-        while (CanUndo && (last == null || last.ChangeNumber != changeNumber))
-        {
-            last = Undo(buffer, cursor);
-            if (last == null) break;
-            cursor = buffer.ClampCursor(last.Cursor);
-            count++;
-        }
-        return new UndoTraversalResult(count, last);
-    }
-
-    private UndoTraversalResult RedoUntil(TextBuffer buffer, CursorPosition currentCursor, int changeNumber)
-    {
-        var cursor = currentCursor;
-        UndoState? last = null;
-        var count = 0;
-        while (CanRedo && (last == null || last.ChangeNumber != changeNumber))
-        {
-            last = Redo(buffer, cursor);
-            if (last == null) break;
-            cursor = buffer.ClampCursor(last.Cursor);
-            count++;
-        }
-        return new UndoTraversalResult(count, last);
     }
 
     public void Clear()

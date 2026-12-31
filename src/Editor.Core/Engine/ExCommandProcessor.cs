@@ -97,7 +97,7 @@ public class ExCommandProcessor
             functions ?? new Dictionary<string, VimFunctionDefinition>(StringComparer.OrdinalIgnoreCase),
             (c, p) => (NestedExecute ?? Execute)(c, p), (c, p) => (NestedExecute ?? ExecuteNoHistory)(c, p));
         _substituteCommands.Evaluate = expr => _scriptingCommands.Evaluate(expr);
-        _registerMarkCommands = new ExCommands.RegisterMarkCommands(bufferManager, markManager, registerManager, _rangeResolver);
+        _registerMarkCommands = new ExCommands.RegisterMarkCommands(bufferManager, markManager, registerManager);
         _lineEditCommands = new ExCommands.LineEditCommands(bufferManager, options, markManager, registerManager, _rangeResolver);
         _bufferWindowCommands = new ExCommands.BufferWindowCommands(bufferManager, () => Workbench);
         _argListCommands = new ExCommands.ArgListCommands(bufferManager, () => Workbench, () => EffectiveWorkingDirectory);

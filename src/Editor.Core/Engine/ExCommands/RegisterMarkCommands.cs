@@ -5,29 +5,14 @@ using Editor.Core.Registers;
 
 namespace Editor.Core.Engine.ExCommands;
 
-/// <summary>Handles :yank, :put, :registers, :marks, and :delmarks.</summary>
+/// <summary>Handles :registers, :marks, and :delmarks.</summary>
 internal class RegisterMarkCommands(
     BufferManager bufferManager,
     MarkManager markManager,
-    RegisterManager? registerManager,
-    RangeResolver rangeResolver)
+    RegisterManager? registerManager)
 {
     public bool TryHandle(string cmd, string range, CursorPosition cursor, out ExResult result)
     {
-        // :[range]yank [reg] — yank lines to register
-        if (cmd is "y" or "yank" || cmd.StartsWith("y ") || cmd.StartsWith("yank "))
-        {
-            result = ExecuteYank(cmd, range, cursor);
-            return true;
-        }
-
-        // :[line]put [reg] — paste register after line
-        if (cmd is "pu" or "put" || cmd.StartsWith("pu ") || cmd.StartsWith("put "))
-        {
-            result = ExecutePut(cmd, range, cursor);
-            return true;
-        }
-
         // :registers [names]  :reg [names] — display register contents
         if (cmd == "registers" || cmd == "reg" ||
             cmd.StartsWith("registers ") || cmd.StartsWith("reg "))
@@ -53,55 +38,6 @@ internal class RegisterMarkCommands(
 
         result = default!;
         return false;
-    }
-
-    private ExResult ExecuteYank(string cmd, string range, CursorPosition cursor)
-    {
-        char regName = '"';
-        var parts = cmd.Split(' ', 2, StringSplitOptions.RemoveEmptyEntries);
-        if (parts.Length > 1 && parts[1].Length == 1 && char.IsLetter(parts[1][0]))
-            regName = char.ToLower(parts[1][0]);
-
-        var buf = bufferManager.Current.Text;
-        int startLine = cursor.Line, endLine = cursor.Line;
-        if (!string.IsNullOrEmpty(range))
-            rangeResolver.ResolveRange(range, cursor, buf.LineCount, ref startLine, ref endLine);
-
-        if (registerManager == null)
-            return new ExResult(false, "No register manager available");
-
-        var text = string.Join("\n", buf.GetLines(startLine, endLine));
-        registerManager.SetYank(regName, new Register(text, RegisterType.Line));
-        return new ExResult(true, $"{endLine - startLine + 1} line(s) yanked");
-    }
-
-    private ExResult ExecutePut(string cmd, string range, CursorPosition cursor)
-    {
-        char regName = '"';
-        var parts = cmd.Split(' ', 2, StringSplitOptions.RemoveEmptyEntries);
-        if (parts.Length > 1 && parts[1].Length == 1 && char.IsLetter(parts[1][0]))
-            regName = char.ToLower(parts[1][0]);
-
-        if (registerManager == null)
-            return new ExResult(false, "No register manager available");
-
-        var reg = registerManager.Get(regName);
-        if (string.IsNullOrEmpty(reg.Text))
-            return new ExResult(false, $"Nothing in register {regName}");
-
-        var buf = bufferManager.Current.Text;
-        int insertAfter = cursor.Line;
-        if (!string.IsNullOrEmpty(range))
-        {
-            int rStart = cursor.Line, rEnd = cursor.Line;
-            rangeResolver.ResolveRange(range, cursor, buf.LineCount, ref rStart, ref rEnd);
-            insertAfter = rEnd;
-        }
-
-        var pasteLines = reg.Text.Split('\n');
-        buf.InsertLines(insertAfter, pasteLines);
-
-        return new ExResult(true, null, null, TextModified: true);
     }
 
     private ExResult ExecuteRegisters(string cmd)

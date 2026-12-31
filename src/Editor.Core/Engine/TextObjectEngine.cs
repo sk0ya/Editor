@@ -285,30 +285,19 @@ internal sealed class TextObjectEngine(TextBuffer buffer)
         {
             // Cursor on whitespace: the leading whitespace run is already selected; append
             // `count` following words (with whitespace between them).
-            int wordsLeft = count;
-            int line = endLine, col = end + 1;
-            while (wordsLeft > 0)
-            {
-                var r = NextRunAfter(line, col);
-                if (r == null) break;
-                endLine = r.Value.Line; end = r.Value.End;
-                line = r.Value.Line; col = r.Value.End + 1;
-                if (r.Value.Cls != 0) wordsLeft--;
-            }
+            ExtendOverWords(count);
             return (new CursorPosition(startLine, start), new CursorPosition(endLine, end));
         }
 
         // Cursor on a word: the primary run is word #1; extend over the remaining words.
+        ExtendOverWords(count - 1);
+
+        void ExtendOverWords(int words)
         {
-            int wordsLeft = count - 1;
-            int line = endLine, col = end + 1;
-            while (wordsLeft > 0)
+            while (words > 0 && NextRunAfter(endLine, end + 1) is { } run)
             {
-                var r = NextRunAfter(line, col);
-                if (r == null) break;
-                endLine = r.Value.Line; end = r.Value.End;
-                line = r.Value.Line; col = r.Value.End + 1;
-                if (r.Value.Cls != 0) wordsLeft--;
+                endLine = run.Line; end = run.End;
+                if (run.Cls != 0) words--;
             }
         }
 

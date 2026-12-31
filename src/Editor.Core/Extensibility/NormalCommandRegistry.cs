@@ -116,7 +116,7 @@ public sealed class NormalCommandRegistry
             var entry = new Entry(++_nextId, stable, handler);
             _entries.Add(entry);
             RebuildTable();
-            return new Registration(() => Remove(entry));
+            return new RegistrationHandle(() => Remove(entry));
         }
     }
 
@@ -193,9 +193,4 @@ public sealed class NormalCommandRegistry
     private static int RegistrationPriority(long registrationId) =>
         registrationId >= int.MaxValue ? int.MaxValue : (int)registrationId;
 
-    private sealed class Registration(Action action) : IDisposable
-    {
-        private Action? _action = action;
-        public void Dispose() => Interlocked.Exchange(ref _action, null)?.Invoke();
-    }
 }

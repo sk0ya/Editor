@@ -31,47 +31,22 @@ internal class ScriptingCommands(
             return true;
         }
 
-        // Multi-line Vimscript functions are evaluated by VimConfig when
-        // sourcing vimrc files. Interactive definition is intentionally minimal.
-        if (cmd == "function" || cmd.StartsWith("function "))
+        // Multi-line Vimscript blocks are evaluated by VimConfig when sourcing vimrc files.
+        // Interactive one-line input is not stateful, so here they are only ever errors.
+        var blockError = cmd.Split(' ', 2) switch
         {
-            result = new ExResult(false, "E126: Missing :endfunction");
-            return true;
-        }
-        if (cmd == "endfunction")
+            ["function", ..] => "E126: Missing :endfunction",
+            ["endfunction"] => "E193: :endfunction not inside a function",
+            ["if", ..] => "E580: :endif missing",
+            ["else"] => "E581: :else without :if",
+            ["endif"] => "E580: :endif without :if",
+            ["for", ..] => "E170: Missing :endfor",
+            ["endfor"] => "E588: :endfor without :for",
+            _ => null,
+        };
+        if (blockError != null)
         {
-            result = new ExResult(false, "E193: :endfunction not inside a function");
-            return true;
-        }
-
-        // Multi-line Vimscript conditionals are evaluated by VimConfig when
-        // sourcing vimrc files. Interactive one-line input is not stateful.
-        if (cmd == "if" || cmd.StartsWith("if "))
-        {
-            result = new ExResult(false, "E580: :endif missing");
-            return true;
-        }
-        if (cmd == "else")
-        {
-            result = new ExResult(false, "E581: :else without :if");
-            return true;
-        }
-        if (cmd == "endif")
-        {
-            result = new ExResult(false, "E580: :endif without :if");
-            return true;
-        }
-
-        // Multi-line Vimscript loops are evaluated by VimConfig when sourcing
-        // vimrc files. Interactive one-line input is not stateful.
-        if (cmd == "for" || cmd.StartsWith("for "))
-        {
-            result = new ExResult(false, "E170: Missing :endfor");
-            return true;
-        }
-        if (cmd == "endfor")
-        {
-            result = new ExResult(false, "E588: :endfor without :for");
+            result = new ExResult(false, blockError);
             return true;
         }
 

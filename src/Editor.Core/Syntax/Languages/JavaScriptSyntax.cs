@@ -6,7 +6,9 @@ public class JavaScriptSyntax : ILineStateSyntaxLanguage
     public virtual string[] Extensions => [".js", ".jsx"];
     public virtual string? LineCommentPrefix => "//";
 
-    protected virtual IReadOnlySet<string> Keywords { get; } = new HashSet<string>
+    protected virtual IReadOnlySet<string> Keywords => JavaScriptKeywords;
+
+    private protected static readonly HashSet<string> JavaScriptKeywords = new()
     {
         "var", "let", "const", "function", "return", "if", "else", "for",
         "while", "do", "break", "continue", "switch", "case", "default",

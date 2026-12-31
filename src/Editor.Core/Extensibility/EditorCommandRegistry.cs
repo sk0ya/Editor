@@ -44,7 +44,7 @@ public sealed class EditorCommandRegistry
             var stableDescriptor = descriptor with { Aliases = Array.AsReadOnly((descriptor.Aliases ?? []).ToArray()) };
             var entry = new Entry(++_nextId, stableDescriptor, sync, async, names);
             foreach (var name in names) (_entries.TryGetValue(name, out var list) ? list : _entries[name] = []).Add(entry);
-            return new Registration(() => Remove(entry));
+            return new RegistrationHandle(() => Remove(entry));
         }
     }
 
@@ -79,5 +79,4 @@ public sealed class EditorCommandRegistry
         entry = null!; return false;
     }
     private void Remove(Entry entry) { lock (_gate) foreach (var name in entry.Names) if (_entries.TryGetValue(name, out var list)) { list.RemoveAll(x => x.Id == entry.Id); if (list.Count == 0) _entries.Remove(name); } }
-    private sealed class Registration(Action action) : IDisposable { private Action? _action = action; public void Dispose() => Interlocked.Exchange(ref _action, null)?.Invoke(); }
 }
