@@ -44,8 +44,6 @@ public class SnippetManager
     /// <summary>Remove a user-defined snippet.</summary>
     public void Unregister(string trigger) => _snippets.Remove(trigger);
 
-    public IReadOnlyDictionary<string, string> UserSnippets => _snippets;
-
     // ── Lookup ────────────────────────────────────────────────────────────────
 
     /// <summary>

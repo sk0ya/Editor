@@ -24,9 +24,6 @@ public partial class EditorCanvas
         InvalidateVisual();
     }
 
-    /// <summary>色分けしているか（テスト用）。</summary>
-    public bool IsRainbowBracketsEnabled => _rainbowBrackets;
-
     private string? BracketColorsForLine(int lineIndex, string lineText)
     {
         if (!_rainbowBrackets || Theme.BracketPairBrushes.Count == 0) return null;

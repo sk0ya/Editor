@@ -33,9 +33,6 @@ public sealed class SearchOps(
     private CursorPosition? _lastMatchStart;
     private CursorPosition? _lastLanding;
 
-    public bool GetIgnoreCase(string pattern) =>
-        options.IgnoreCase && !(options.SmartCase && RangeResolver.HasUppercase(pattern));
-
     /// <summary>パターンに当たる所すべて（読めないパターンなら空）。</summary>
     public List<SearchMatch> FindAll(string pattern)
     {

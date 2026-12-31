@@ -58,9 +58,7 @@ public class ExCommandProcessor
     private int _userCommandDepth;
     private Func<string, CursorPosition, ExResult>? _nestedExecute;
     private readonly List<string> _history = [];
-    private int _historyIndex = -1;
     private readonly List<string> _searchHistory = [];
-    private int _searchHistoryIndex = -1;
     private int _suppressHistory;
     private readonly EditorCommandRegistry _commandRegistry;
     private readonly IServiceProvider? _services;
@@ -149,14 +147,6 @@ public class ExCommandProcessor
     /// <summary>Current file type for ":set ft?" (the host's syntax language).</summary>
     public Func<string?>? FileTypeProvider { get; set; }
 
-    /// <summary>The last :s pattern (for the \&amp; address).</summary>
-    public string LastSubstitutePattern => _substituteCommands.LastPattern;
-
-    public ExCommands.ArgListCommands ArgList => _argListCommands;
-
-    /// <summary>Messages shown so far (:messages). The engine adds every status message.</summary>
-    public IReadOnlyList<string> MessageHistory => _messages;
-
     public void AddMessage(string message)
     {
         if (string.IsNullOrWhiteSpace(message)) return;
@@ -224,16 +214,14 @@ public class ExCommandProcessor
     {
         _history.Clear();
         _history.AddRange(cmdHistory.Take(_options.History));
-        _historyIndex = -1;
 
         _searchHistory.Clear();
         _searchHistory.AddRange(searchHistory.Take(_options.History));
-        _searchHistoryIndex = -1;
     }
 
     // ── shared history helpers ──────────────────────────────────────────────
 
-    private void AddToHistory(List<string> list, ref int index, string entry)
+    private void AddToHistory(List<string> list, string entry)
     {
         if (!string.IsNullOrWhiteSpace(entry))
         {
@@ -242,20 +230,6 @@ public class ExCommandProcessor
             if (list.Count > _options.History)
                 list.RemoveAt(list.Count - 1);
         }
-        index = -1;
-    }
-
-    private static string? HistoryNavigatePrev(List<string> list, ref int index)
-    {
-        if (list.Count == 0) return null;
-        index = Math.Min(index + 1, list.Count - 1);
-        return list[index];
-    }
-
-    private static string? HistoryNavigateNext(List<string> list, ref int index)
-    {
-        if (index <= 0) { index = -1; return ""; }
-        return list[--index];
     }
 
     private static bool TryParseTerminalNumber(string text, out int terminalNumber)
@@ -269,17 +243,11 @@ public class ExCommandProcessor
 
     // ── command history ─────────────────────────────────────────────────────
 
-    public void AddHistory(string cmd) => AddToHistory(_history, ref _historyIndex, cmd);
-    public void ResetHistoryIndex() => _historyIndex = -1;
-    public string? HistoryPrev() => HistoryNavigatePrev(_history, ref _historyIndex);
-    public string? HistoryNext() => HistoryNavigateNext(_history, ref _historyIndex);
+    public void AddHistory(string cmd) => AddToHistory(_history, cmd);
 
     // ── search history ──────────────────────────────────────────────────────
 
-    public void AddSearchHistory(string pattern) => AddToHistory(_searchHistory, ref _searchHistoryIndex, pattern);
-    public void ResetSearchHistoryIndex() => _searchHistoryIndex = -1;
-    public string? SearchHistoryPrev() => HistoryNavigatePrev(_searchHistory, ref _searchHistoryIndex);
-    public string? SearchHistoryNext() => HistoryNavigateNext(_searchHistory, ref _searchHistoryIndex);
+    public void AddSearchHistory(string pattern) => AddToHistory(_searchHistory, pattern);
 
     public ExResult Execute(string cmdLine, CursorPosition cursor)
     {
@@ -1049,8 +1017,6 @@ public class ExCommandProcessor
     }
 
 
-    private static readonly string[] NewlineSeparators = ["\r\n", "\n"];
-
     private static bool TryParseQuickfixNav(string cmd, string shortName, string longName, out int count)
     {
         count = 1;
@@ -1092,59 +1058,32 @@ public class ExCommandProcessor
     // Parse ":grep pattern [glob]" or ":grep /pattern/[flags] [glob]"
     private static void ParseGrepPattern(string rest, out string pattern, out string? fileGlob, out bool ignoreCase)
     {
-        ignoreCase = false;
-        fileGlob = null;
-
-        if (rest.StartsWith('/'))
-        {
-            var closeSlash = rest.IndexOf('/', 1);
-            if (closeSlash > 0)
-            {
-                pattern = rest[1..closeSlash];
-                ParseFlagsAndGlob(rest[(closeSlash + 1)..], out var flags, out var globPart);
-                ignoreCase = flags.Contains('i');
-                fileGlob = string.IsNullOrEmpty(globPart) ? null : globPart;
-                return;
-            }
-        }
+        ParseVimgrepPattern(rest, out pattern, out fileGlob, out ignoreCase);
+        if (rest.StartsWith('/') && rest.IndexOf('/', 1) > 0) return;
 
         // "pattern [glob]" — last whitespace token is glob if it looks like one
         var lastSpace = rest.LastIndexOf(' ');
-        if (lastSpace >= 0)
+        if (lastSpace < 0) return;
+        var lastToken = rest[(lastSpace + 1)..];
+        if (lastToken.Contains('*') || lastToken == "%")
         {
-            var lastToken = rest[(lastSpace + 1)..];
-            if (lastToken.Contains('*') || lastToken == "%")
-            {
-                pattern = rest[..lastSpace].Trim();
-                fileGlob = lastToken;
-                return;
-            }
+            pattern = rest[..lastSpace].Trim();
+            fileGlob = lastToken;
         }
-
-        pattern = rest;
     }
 
-    // Parse ":vimgrep /pattern/[flags] [glob]"
+    // Parse ":vimgrep /pattern/[flags] [glob]"; without delimiters the whole thing is the pattern
     private static void ParseVimgrepPattern(string rest, out string pattern, out string? fileGlob, out bool ignoreCase)
     {
+        pattern = rest;
         ignoreCase = false;
         fileGlob = null;
+        if (!rest.StartsWith('/') || rest.IndexOf('/', 1) is not (> 0 and var closeSlash)) return;
 
-        if (rest.StartsWith('/'))
-        {
-            var closeSlash = rest.IndexOf('/', 1);
-            if (closeSlash > 0)
-            {
-                pattern = rest[1..closeSlash];
-                ParseFlagsAndGlob(rest[(closeSlash + 1)..], out var flags, out var globPart);
-                ignoreCase = flags.Contains('i');
-                fileGlob = string.IsNullOrEmpty(globPart) ? null : globPart;
-                return;
-            }
-        }
-
-        // Fallback: no delimiter → treat whole thing as pattern
-        pattern = rest;
+        pattern = rest[1..closeSlash];
+        ParseFlagsAndGlob(rest[(closeSlash + 1)..], out var flags, out var globPart);
+        ignoreCase = flags.Contains('i');
+        fileGlob = string.IsNullOrEmpty(globPart) ? null : globPart;
     }
 
     private static bool TryParseProjectReplace(

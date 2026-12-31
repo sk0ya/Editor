@@ -17,7 +17,6 @@ public class MacroManager
     private char _lastPlayedRegister = '\0';
 
     public bool IsRecording => _recording != null;
-    public char RecordingRegister => _recordingRegister;
 
     public void StartRecording(char register)
     {

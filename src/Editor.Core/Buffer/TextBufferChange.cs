@@ -27,6 +27,4 @@ public sealed record TextBufferChange(
     string NewText, long Version,
     TextBufferChangeKind Kind = TextBufferChangeKind.Edit)
 {
-    /// <summary>True when the change only inserts text (the replaced range is empty).</summary>
-    public bool IsInsertion => StartLine == EndLine && StartColumn == EndColumn;
 }

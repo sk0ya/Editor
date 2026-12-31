@@ -1829,11 +1829,6 @@ public partial class EditorCanvas : FrameworkElement
     }
 
     // Y座標からバッファ行インデックスを返す（fold-aware）
-    private int BufferLineFromY(double y)
-    {
-        int visualLine = GetVisualLineIndexFromY(y);
-        return GetVisualSegment(visualLine).BufferLine;
-    }
 
     // Y座標からバッファ行インデックスを返す（ガタークリック用）
     private int HitTestGutterLine(System.Windows.Point point)
@@ -2511,26 +2506,26 @@ public partial class EditorCanvas : FrameworkElement
     /// メッセージ要約）を開閉する。行が変わったら位置を取り直すため一度閉じて開き直す。</summary>
     private void UpdateBlameToolTip(int hoveredLine)
     {
-        if (hoveredLine < 0 || !_blameLines.TryGetValue(hoveredLine, out var blame))
-        {
-            CloseBlameToolTip();
-            return;
-        }
+        ShowGutterToolTip(ref _blameToolTip, hoveredLine >= 0 && _blameLines.TryGetValue(hoveredLine, out var blame) ? blame.Tooltip : null);
+    }
 
-        _blameToolTip ??= new System.Windows.Controls.ToolTip
+    /// <summary>ガターの行の説明を出す（<paramref name="content"/> が null なら閉じる）。行が変わったときに
+    /// マウスの位置へ出し直すため、開いていても一度閉じる。</summary>
+    private void ShowGutterToolTip(ref System.Windows.Controls.ToolTip? tip, object? content, double maxWidth = double.PositiveInfinity)
+    {
+        if (tip is not null) tip.IsOpen = false;
+        if (content is null) return;
+        tip ??= new System.Windows.Controls.ToolTip
         {
             PlacementTarget = this,
             Placement = System.Windows.Controls.Primitives.PlacementMode.Mouse,
+            MaxWidth = maxWidth,
         };
-        _blameToolTip.IsOpen = false;  // 行移動時にマウス位置へ出し直す
-        _blameToolTip.Content = blame.Tooltip;
-        _blameToolTip.IsOpen = true;
+        tip.Content = content;
+        tip.IsOpen = true;
     }
 
-    private void CloseBlameToolTip()
-    {
-        if (_blameToolTip is { } tip) tip.IsOpen = false;
-    }
+    private void CloseBlameToolTip() => ShowGutterToolTip(ref _blameToolTip, null);
 
     private void DrawDiagnostics(DrawingContext dc, int line, double y, double textLeft, string lineText)
     {

@@ -1,6 +1,7 @@
 using Editor.Core.Buffer;
 using Editor.Core.Config;
 using Editor.Core.Models;
+using static Editor.Core.Engine.VimScript;
 
 namespace Editor.Core.Engine.ExCommands;
 
@@ -17,9 +18,6 @@ public class ScriptingCommands(
     Func<string, CursorPosition, ExResult> execute,
     Func<string, CursorPosition, ExResult> executeNoHistory)
 {
-    private const int MaxFunctionCallDepth = 20;
-    private const int MaxForListItems = 1000;
-    private const int MaxForIterations = 10000;
 
     private int _executeDepth;
     private int _functionCallDepth;
@@ -130,48 +128,13 @@ public class ScriptingCommands(
         if (!TryParseCallCommand(cmd, out var functionName, out var argumentExpressions))
             return new ExResult(false, "E476: Invalid command");
 
-        if (!functions.TryGetValue(functionName, out var function))
-            return new ExResult(false, "E117: Unknown function: " + functionName);
-
-        if (_functionCallDepth >= MaxFunctionCallDepth)
-            return new ExResult(false, "E132: Function call depth is higher than 'maxfuncdepth'");
-
-        if (argumentExpressions.Count < function.Parameters.Count)
-            return new ExResult(false, "E119: Not enough arguments for function: " + functionName);
-        if (argumentExpressions.Count > function.Parameters.Count)
-            return new ExResult(false, "E118: Too many arguments for function: " + functionName);
-
-        var boundVariables = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase)
-        {
-            ["a:0"] = variables.TryGetValue("a:0", out var previousCount) ? previousCount : null
-        };
-
-        var evaluatedArgs = argumentExpressions.Select(EvalExpr).ToArray();
-        for (var i = 0; i < function.Parameters.Count; i++)
-        {
-            var scopedName = "a:" + function.Parameters[i];
-            boundVariables[scopedName] = variables.TryGetValue(scopedName, out var previous) ? previous : null;
-            variables[scopedName] = evaluatedArgs[i];
-        }
-        variables["a:0"] = evaluatedArgs.Length.ToString();
-
-        _functionCallDepth++;
-        try
+        var result = new ExResult(true);
+        var error = VimScript.Call(functionName, argumentExpressions, functions, variables, EvalExpr, ref _functionCallDepth, function =>
         {
             var iterationBudget = MaxForIterations;
-            return ExecuteFunctionBlock(function.Body, 0, function.Body.Count, cursor, ref iterationBudget).Result;
-        }
-        finally
-        {
-            _functionCallDepth--;
-            foreach (var (name, previousValue) in boundVariables)
-            {
-                if (previousValue == null)
-                    variables.Remove(name);
-                else
-                    variables[name] = previousValue;
-            }
-        }
+            result = ExecuteFunctionBlock(function.Body, 0, function.Body.Count, cursor, ref iterationBudget).Result;
+        });
+        return error == null ? result : new ExResult(false, error);
     }
 
     private (int NextIndex, ExResult Result) ExecuteFunctionBlock(
@@ -238,7 +201,7 @@ public class ScriptingCommands(
         var blockEnd = endifIndex >= 0 ? endifIndex : end;
         var result = new ExResult(true);
 
-        if (EvaluateCondition(expression))
+        if (EvaluateCondition(expression, variables))
         {
             var trueEnd = elseIndex >= 0 ? elseIndex : blockEnd;
             result = ExecuteFunctionBlock(lines, ifIndex + 1, trueEnd, cursor, ref iterationBudget).Result;
@@ -316,307 +279,13 @@ public class ScriptingCommands(
         return new ExResult(true);
     }
 
-    private static bool IsValidVariableName(string name)
-    {
-        if (string.IsNullOrWhiteSpace(name)) return false;
-        var bare = name.Length > 2 && name[1] == ':' ? name[2..] : name;
-        if (bare.Length == 0 || !(char.IsLetter(bare[0]) || bare[0] == '_')) return false;
-        return bare.All(ch => char.IsLetterOrDigit(ch) || ch == '_');
-    }
-
     private static string FormatVariableValue(string value) =>
         int.TryParse(value, out _) ? value : $"\"{value}\"";
-
-    private static bool TryParseCallCommand(string cmd, out string name, out IReadOnlyList<string> arguments)
-    {
-        name = "";
-        arguments = [];
-
-        if (!cmd.StartsWith("call", StringComparison.OrdinalIgnoreCase) ||
-            (cmd.Length > 4 && !char.IsWhiteSpace(cmd[4])))
-            return false;
-
-        var rest = cmd.Length > 4 ? cmd[4..].Trim() : "";
-        var openParen = rest.IndexOf('(');
-        if (openParen <= 0 || !rest.EndsWith(')'))
-            return false;
-
-        name = rest[..openParen].Trim();
-        var rawArguments = rest[(openParen + 1)..^1].Trim();
-        if (rawArguments.Length == 0)
-            return true;
-
-        if (!TrySplitCommaSeparated(rawArguments, out var parts))
-            return false;
-
-        arguments = parts.Select(p => p.Trim()).ToArray();
-        return arguments.All(arg => arg.Length > 0);
-    }
-
-    private static bool TryParseIfCommand(string line, out string expression)
-    {
-        expression = "";
-        if (line.Length < 2 ||
-            !line[..2].Equals("if", StringComparison.OrdinalIgnoreCase) ||
-            (line.Length > 2 && !char.IsWhiteSpace(line[2])))
-            return false;
-
-        expression = line.Length > 2 ? line[2..].Trim() : "";
-        return true;
-    }
-
-    private static bool TryParseForCommand(string line, out string variableName, out string listExpression)
-    {
-        variableName = "";
-        listExpression = "";
-
-        if (line.Length < 3 ||
-            !line[..3].Equals("for", StringComparison.OrdinalIgnoreCase) ||
-            (line.Length > 3 && !char.IsWhiteSpace(line[3])))
-            return false;
-
-        var rest = line.Length > 3 ? line[3..].TrimStart() : "";
-        var variableEnd = 0;
-        while (variableEnd < rest.Length && !char.IsWhiteSpace(rest[variableEnd]))
-            variableEnd++;
-
-        if (variableEnd == 0)
-            return false;
-
-        var inStart = variableEnd;
-        while (inStart < rest.Length && char.IsWhiteSpace(rest[inStart]))
-            inStart++;
-
-        if (inStart + 2 > rest.Length ||
-            !rest.AsSpan(inStart, 2).Equals("in", StringComparison.OrdinalIgnoreCase))
-            return false;
-
-        var expressionStart = inStart + 2;
-        if (expressionStart < rest.Length && !char.IsWhiteSpace(rest[expressionStart]))
-            return false;
-
-        while (expressionStart < rest.Length && char.IsWhiteSpace(rest[expressionStart]))
-            expressionStart++;
-
-        if (expressionStart >= rest.Length)
-            return false;
-
-        variableName = rest[..variableEnd].Trim();
-        listExpression = rest[expressionStart..].Trim();
-        return true;
-    }
-
-    private static (int ElseIndex, int EndifIndex) FindIfBlock(IReadOnlyList<string> lines, int ifIndex, int end)
-    {
-        var depth = 0;
-        var elseIndex = -1;
-
-        for (var index = ifIndex + 1; index < end; index++)
-        {
-            var line = lines[index];
-            if (line.Length == 0)
-                continue;
-
-            if (TryParseIfCommand(line, out _))
-            {
-                depth++;
-                continue;
-            }
-
-            if (line.Equals("endif", StringComparison.OrdinalIgnoreCase))
-            {
-                if (depth == 0)
-                    return (elseIndex, index);
-
-                depth--;
-                continue;
-            }
-
-            if (depth == 0 &&
-                elseIndex < 0 &&
-                line.Equals("else", StringComparison.OrdinalIgnoreCase))
-            {
-                elseIndex = index;
-            }
-        }
-
-        return (elseIndex, -1);
-    }
-
-    private static int FindForBlockEnd(IReadOnlyList<string> lines, int forIndex, int end)
-    {
-        var depth = 0;
-
-        for (var index = forIndex + 1; index < end; index++)
-        {
-            var line = lines[index];
-            if (line.Length == 0)
-                continue;
-
-            if (TryParseForCommand(line, out _, out _))
-            {
-                depth++;
-                continue;
-            }
-
-            if (line.Equals("endfor", StringComparison.OrdinalIgnoreCase))
-            {
-                if (depth == 0)
-                    return index;
-
-                depth--;
-            }
-        }
-
-        return -1;
-    }
-
-    private bool EvaluateCondition(string expr)
-    {
-        expr = expr.Trim();
-        if (expr.Length == 0)
-            return false;
-
-        if (expr[0] == '!')
-            return !EvaluateCondition(expr[1..]);
-
-        if (expr.Length >= 2 &&
-            ((expr[0] == '"' && expr[^1] == '"') ||
-             (expr[0] == '\'' && expr[^1] == '\'')))
-            return IsTruthy(StripQuotes(expr));
-
-        if (TryGetVariable(expr, out var variableValue))
-            return IsTruthy(variableValue);
-
-        if (ExpressionEvaluator.Evaluate(expr) is { } arithmeticValue)
-            return IsTruthy(arithmeticValue);
-
-        if (int.TryParse(expr, out var n))
-            return n != 0;
-
-        return false;
-    }
-
-    private static bool TryParseListLiteral(string expression, out List<string> items)
-    {
-        items = [];
-        expression = expression.Trim();
-        if (expression.Length < 2 || expression[0] != '[' || expression[^1] != ']')
-            return false;
-
-        var content = expression[1..^1].Trim();
-        if (content.Length == 0)
-            return true;
-
-        if (!TrySplitCommaSeparated(content, out var rawItems, rejectNestedListBrackets: true))
-            return false;
-
-        foreach (var rawItem in rawItems)
-        {
-            var item = rawItem.Trim();
-            if (item.Length == 0)
-                return false;
-
-            if (item.Length >= 2 &&
-                ((item[0] == '"' && item[^1] == '"') ||
-                 (item[0] == '\'' && item[^1] == '\'')))
-            {
-                if (items.Count < MaxForListItems)
-                    items.Add(StripQuotes(item));
-                continue;
-            }
-
-            var evaluated = ExpressionEvaluator.Evaluate(item);
-            if (evaluated == null)
-                return false;
-
-            if (items.Count < MaxForListItems)
-                items.Add(evaluated);
-        }
-
-        return true;
-    }
-
-    private static bool TrySplitCommaSeparated(
-        string content,
-        out List<string> items,
-        bool rejectNestedListBrackets = false)
-    {
-        items = [];
-        var start = 0;
-        char quote = '\0';
-        var escaped = false;
-
-        for (var index = 0; index < content.Length; index++)
-        {
-            var ch = content[index];
-            if (quote != '\0')
-            {
-                if (quote == '"' && escaped)
-                {
-                    escaped = false;
-                    continue;
-                }
-
-                if (quote == '"' && ch == '\\')
-                {
-                    escaped = true;
-                    continue;
-                }
-
-                if (quote == '\'' && ch == '\'' && index + 1 < content.Length && content[index + 1] == '\'')
-                {
-                    index++;
-                    continue;
-                }
-
-                if (ch == quote)
-                    quote = '\0';
-                continue;
-            }
-
-            if (ch is '\'' or '"')
-            {
-                quote = ch;
-                continue;
-            }
-
-            if (rejectNestedListBrackets && ch is '[' or ']')
-                return false;
-
-            if (ch == ',')
-            {
-                items.Add(content[start..index]);
-                start = index + 1;
-            }
-        }
-
-        if (quote != '\0' || escaped)
-            return false;
-
-        items.Add(content[start..]);
-        return true;
-    }
 
     private static bool IsFunctionBlockTerminator(string line) =>
         line.Equals("else", StringComparison.OrdinalIgnoreCase) ||
         line.Equals("endif", StringComparison.OrdinalIgnoreCase) ||
         line.Equals("endfor", StringComparison.OrdinalIgnoreCase);
-
-    private static bool IsTruthy(string value)
-    {
-        value = value.Trim();
-        if (value.Length == 0)
-            return false;
-
-        if (double.TryParse(value, out var number))
-            return number != 0;
-
-        if (bool.TryParse(value, out var boolean))
-            return boolean;
-
-        return false;
-    }
 
     /// <summary>Evaluates a Vim script expression (used by :s with a \= replacement).</summary>
     public string Evaluate(string expr) => EvalExpr(expr);
@@ -639,7 +308,7 @@ public class ScriptingCommands(
         if (expr.StartsWith("strftime(", StringComparison.Ordinal))
             return EvalStrftime(expr);
 
-        if (TryGetVariable(expr, out var variableValue))
+        if (TryGetVariable(expr, variables, out var variableValue))
             return variableValue;
 
         if (ExpressionEvaluator.Evaluate(expr) is { } arithmeticValue)
@@ -650,18 +319,6 @@ public class ScriptingCommands(
 
         // Bare word / unrecognised — return as-is
         return expr;
-    }
-
-    private bool TryGetVariable(string expr, out string value)
-    {
-        if (variables.TryGetValue(expr, out value!))
-            return true;
-
-        if (!expr.Contains(':') && variables.TryGetValue("g:" + expr, out value!))
-            return true;
-
-        value = "";
-        return false;
     }
 
     private string EvalExpand(string expr)
@@ -725,8 +382,4 @@ public class ScriptingCommands(
         return expr[prefix.Length..^1].Trim();
     }
 
-    private static string StripQuotes(string s) =>
-        s.Length >= 2 && ((s[0] == '"' && s[^1] == '"') || (s[0] == '\'' && s[^1] == '\''))
-            ? s[1..^1]
-            : s;
 }

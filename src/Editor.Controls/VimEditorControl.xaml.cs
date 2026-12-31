@@ -2570,15 +2570,6 @@ public partial class VimEditorControl : UserControl, Editor.Controls.Ime.IEditor
             ActiveStatusBar.UpdateStatus("Git commit: not supported in this host");
     }
 
-    public (bool Success, string Message) ExecuteGitCommit(string message)
-    {
-        var filePath = _engine.CurrentBuffer.FilePath;
-        var (success, output) = _gitProvider.RunCommit(filePath ?? "", message);
-        if (success)
-            _ = RefreshGitDiffAsync();
-        return (success, output);
-    }
-
     private void NavigateHunk(bool forward)
     {
         var diff = Canvas.GetGitDiff();
@@ -6412,34 +6403,6 @@ public partial class VimEditorControl : UserControl, Editor.Controls.Ime.IEditor
             // GCS_CURSORPOS returns the position directly (low word), not via a buffer.
             int pos = ImmGetCompositionStringW(imc, GCS_CURSORPOS, IntPtr.Zero, 0);
             return pos < 0 ? -1 : (pos & 0xFFFF);
-        }
-        finally
-        {
-            ImmReleaseContext(source.Handle, imc);
-        }
-    }
-
-    private string GetImeCompositionText()
-    {
-        if (PresentationSource.FromVisual(this) is not HwndSource source) return string.Empty;
-        var imc = ImmGetContext(source.Handle);
-        if (imc == IntPtr.Zero) return string.Empty;
-
-        try
-        {
-            int byteCount = ImmGetCompositionStringW(imc, GCS_COMPSTR, IntPtr.Zero, 0);
-            if (byteCount <= 0) return string.Empty;
-
-            var buffer = Marshal.AllocHGlobal(byteCount);
-            try
-            {
-                int copied = ImmGetCompositionStringW(imc, GCS_COMPSTR, buffer, byteCount);
-                return copied > 0 ? Marshal.PtrToStringUni(buffer, copied / 2) ?? string.Empty : string.Empty;
-            }
-            finally
-            {
-                Marshal.FreeHGlobal(buffer);
-            }
         }
         finally
         {

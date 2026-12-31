@@ -60,16 +60,6 @@ public partial class VimEditorControl
     public void ScrollToOffset(double verticalOffset, double horizontalOffset)
         => Canvas.ScrollTo(verticalOffset, horizontalOffset);
 
-    /// <summary>
-    /// 表示行 <paramref name="visualLine"/> の上端の Y 座標（このコントロール基準）。本文の上にある
-    /// パンくずなどの帯のぶんも含むので、隣に並べた要素（差分の中央の帯など）をそのまま行に合わせられる。
-    /// </summary>
-    public double GetVisualLineTop(int visualLine)
-    {
-        var origin = Canvas.TranslatePoint(new Point(0, 0), this);
-        return origin.Y + visualLine * Canvas.LineHeight - Canvas.VerticalOffset;
-    }
-
     /// <summary>本文領域の上端の Y 座標（このコントロール基準）。</summary>
     public double TextAreaTop => Canvas.TranslatePoint(new Point(0, 0), this).Y;
 }

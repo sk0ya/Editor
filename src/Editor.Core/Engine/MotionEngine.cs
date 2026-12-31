@@ -185,13 +185,6 @@ public class MotionEngine
         return new Motion(cursor, MotionType.Inclusive);
     }
 
-    public CursorPosition MoveLeft(CursorPosition cursor, int count = 1)
-    {
-        var line = _buffer.GetLine(cursor.Line);
-        var col = GraphemeCluster.PrevBoundary(line, cursor.Column, count);
-        return cursor with { Column = col };
-    }
-
     public CursorPosition MoveRight(CursorPosition cursor, int count = 1, bool insertMode = false)
     {
         var line = _buffer.GetLine(cursor.Line);
@@ -256,7 +249,10 @@ public class MotionEngine
         return new Motion(new CursorPosition(lineNum, col), MotionType.Inclusive);
     }
 
-    private Motion WordForward(CursorPosition cursor, int count, bool WORD)
+    private Motion WordForward(CursorPosition cursor, int count, bool WORD) =>
+        new(WordForwardPosition(cursor, count, WORD, clamp: true), MotionType.Exclusive);
+
+    private CursorPosition WordForwardPosition(CursorPosition cursor, int count, bool WORD, bool clamp)
     {
         var pos = cursor;
         for (int c = 0; c < count; c++)
@@ -291,9 +287,9 @@ public class MotionEngine
             if (col >= line.Length && pos.Line < _buffer.LineCount - 1)
                 pos = new CursorPosition(pos.Line + 1, 0);
             else
-                pos = pos with { Column = Math.Min(col, Math.Max(0, line.Length - 1)) };
+                pos = pos with { Column = clamp ? Math.Min(col, Math.Max(0, line.Length - 1)) : col };
         }
-        return new Motion(pos, MotionType.Exclusive);
+        return pos;
     }
 
     /// <summary>
@@ -303,43 +299,8 @@ public class MotionEngine
     /// character (== line length). Callers apply the exclusive-to-inclusive step, so an
     /// operator over the last word of a line covers the whole word (Vim's `dw` rule).
     /// </summary>
-    public Motion WordForwardOperatorEnd(CursorPosition cursor, int count, bool WORD)
-    {
-        var pos = cursor;
-        for (int c = 0; c < count; c++)
-        {
-            var line = _buffer.GetLine(pos.Line);
-            int col = pos.Column;
-
-            if (col >= line.Length)
-            {
-                if (pos.Line < _buffer.LineCount - 1)
-                { pos = new CursorPosition(pos.Line + 1, 0); continue; }
-                break;
-            }
-
-            bool inWord = WORD ? !char.IsWhiteSpace(line[col]) : IsWordChar(line[col]);
-
-            if (inWord)
-            {
-                while (col < line.Length && (WORD ? !char.IsWhiteSpace(line[col]) : IsWordChar(line[col])))
-                    col++;
-            }
-            else if (!char.IsWhiteSpace(line[col]))
-            {
-                while (col < line.Length && !IsWordChar(line[col]) && !char.IsWhiteSpace(line[col]))
-                    col++;
-            }
-
-            while (col < line.Length && char.IsWhiteSpace(line[col])) col++;
-
-            if (col >= line.Length && pos.Line < _buffer.LineCount - 1)
-                pos = new CursorPosition(pos.Line + 1, 0);
-            else
-                pos = pos with { Column = col }; // unclamped: may equal line length
-        }
-        return new Motion(pos, MotionType.Exclusive);
-    }
+    public Motion WordForwardOperatorEnd(CursorPosition cursor, int count, bool WORD) =>
+        new(WordForwardPosition(cursor, count, WORD, clamp: false), MotionType.Exclusive);
 
     private Motion WordBackward(CursorPosition cursor, int count, bool WORD)
     {

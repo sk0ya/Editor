@@ -119,40 +119,13 @@ public partial class EditorCanvas
     // ツールチップは blame カラムと同じ流儀（マウス位置に出し直す ToolTip）。
     private void UpdateTestGlyphToolTip(int hoveredLine)
     {
-        if (hoveredLine < 0 || !_testGlyphs.TryGetValue(hoveredLine, out var glyph)
-            || string.IsNullOrEmpty(glyph.Tooltip))
-        {
-            if (hoveredLine >= 0 && _coverageMarkers.TryGetValue(hoveredLine, out var coverage)
-                && !string.IsNullOrEmpty(coverage.Tooltip))
-            {
-                _testGlyphToolTip ??= new System.Windows.Controls.ToolTip
-                {
-                    PlacementTarget = this,
-                    Placement = System.Windows.Controls.Primitives.PlacementMode.Mouse,
-                };
-                _testGlyphToolTip.IsOpen = false;
-                _testGlyphToolTip.Content = coverage.Tooltip;
-                _testGlyphToolTip.IsOpen = true;
-                return;
-            }
-            CloseTestGlyphToolTip();
-            return;
-        }
-
-        _testGlyphToolTip ??= new System.Windows.Controls.ToolTip
-        {
-            PlacementTarget = this,
-            Placement = System.Windows.Controls.Primitives.PlacementMode.Mouse,
-        };
-        _testGlyphToolTip.IsOpen = false;  // 行移動・内容更新時はマウス位置へ出し直す
-        _testGlyphToolTip.Content = glyph.Tooltip;
-        _testGlyphToolTip.IsOpen = true;
+        string? text = null;
+        if (_testGlyphs.TryGetValue(hoveredLine, out var glyph)) text = glyph.Tooltip;
+        if (string.IsNullOrEmpty(text) && _coverageMarkers.TryGetValue(hoveredLine, out var coverage)) text = coverage.Tooltip;
+        ShowGutterToolTip(ref _testGlyphToolTip, string.IsNullOrEmpty(text) ? null : text);
     }
 
-    private void CloseTestGlyphToolTip()
-    {
-        if (_testGlyphToolTip is { } tip) tip.IsOpen = false;
-    }
+    private void CloseTestGlyphToolTip() => ShowGutterToolTip(ref _testGlyphToolTip, null);
 
     /// <summary>テスト列（ブレークポイント列の右、行番号列の左）に、その行のグリフを描く。
     /// <paramref name="x"/> は列の左端。</summary>

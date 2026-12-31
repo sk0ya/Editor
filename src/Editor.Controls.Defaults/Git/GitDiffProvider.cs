@@ -218,6 +218,19 @@ public partial class GitDiffProvider : IEditorGitService
         return null;
     }
 
+    private static ProcessStartInfo GitStartInfo(string workDir, string[] args) => new("git", args)
+    {
+        WorkingDirectory = workDir,
+        RedirectStandardOutput = true,
+        RedirectStandardError = true,
+        // git はコミットメッセージ等を UTF-8 で出力する。未指定だとコンソール既定
+        // （日本語 Windows では cp932）で読んでしまい blame の summary 等が文字化けする。
+        StandardOutputEncoding = Encoding.UTF8,
+        StandardErrorEncoding = Encoding.UTF8,
+        UseShellExecute = false,
+        CreateNoWindow = true
+    };
+
     /// <summary>
     /// Run a git command. When <paramref name="captureStderr"/> is true, stderr is also read,
     /// exit code is checked, and errors are returned as "ERROR: …" strings.
@@ -226,21 +239,7 @@ public partial class GitDiffProvider : IEditorGitService
     {
         try
         {
-            var psi = new ProcessStartInfo("git")
-            {
-                WorkingDirectory = workDir,
-                RedirectStandardOutput = true,
-                RedirectStandardError = true,
-                // git はコミットメッセージ等を UTF-8 で出力する。未指定だとコンソール既定
-                // （日本語 Windows では cp932）で読んでしまい blame の summary 等が文字化けする。
-                StandardOutputEncoding = Encoding.UTF8,
-                StandardErrorEncoding = Encoding.UTF8,
-                UseShellExecute = false,
-                CreateNoWindow = true
-            };
-            foreach (var arg in args)
-                psi.ArgumentList.Add(arg);
-
+            var psi = GitStartInfo(workDir, args);
             using var proc = Process.Start(psi);
             if (proc == null) return null;
             var stdout = proc.StandardOutput.ReadToEnd();
@@ -265,23 +264,10 @@ public partial class GitDiffProvider : IEditorGitService
     {
         try
         {
-            var psi = new ProcessStartInfo("git")
-            {
-                WorkingDirectory = workDir,
-                RedirectStandardInput = true,
-                RedirectStandardOutput = true,
-                RedirectStandardError = true,
-                // 出力を UTF-8 で読む（RunGit と同じ理由）＋パッチの入力も UTF-8（BOM なし）で渡す。
-                // 既定（cp932）だと日本語を含むパッチのバイト列が壊れて apply が失敗する。
-                StandardInputEncoding = new UTF8Encoding(false),
-                StandardOutputEncoding = Encoding.UTF8,
-                StandardErrorEncoding = Encoding.UTF8,
-                UseShellExecute = false,
-                CreateNoWindow = true
-            };
-            foreach (var arg in args)
-                psi.ArgumentList.Add(arg);
-
+            var psi = GitStartInfo(workDir, args);
+            // パッチの入力も UTF-8（BOM なし）で渡す。既定（cp932）だと日本語を含むパッチのバイト列が壊れて apply が失敗する。
+            psi.RedirectStandardInput = true;
+            psi.StandardInputEncoding = new UTF8Encoding(false);
             using var proc = Process.Start(psi);
             if (proc == null) return "ERROR: Failed to start git";
             proc.StandardInput.Write(input);

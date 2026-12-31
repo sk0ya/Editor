@@ -476,20 +476,6 @@ public class BufferManager
         }
     }
 
-    public bool GoToNext()
-    {
-        if (_buffers.Count <= 1) return false;
-        SwitchTo((_currentIndex + 1) % _buffers.Count);
-        return true;
-    }
-
-    public bool GoToPrev()
-    {
-        if (_buffers.Count <= 1) return false;
-        SwitchTo((_currentIndex - 1 + _buffers.Count) % _buffers.Count);
-        return true;
-    }
-
     public bool GoTo(int n)
     {
         if (n < 0 || n >= _buffers.Count) return false;

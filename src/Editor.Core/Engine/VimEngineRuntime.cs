@@ -1088,27 +1088,6 @@ internal sealed partial class VimEngineRuntime
         return events;
     }
 
-    private void OpenLastCommandHistory(List<VimEvent> events)
-    {
-        _exProcessor.ResetHistoryIndex();
-        string command = _exProcessor.LastCommand ?? "";
-        EnterCommandMode(events);
-        if (command.Length == 0) return;
-        _cmdLine = command;
-        EmitCmdLine(events);
-    }
-
-    private void OpenLastSearchHistory(ParsedCommand cmd, List<VimEvent> events)
-    {
-        _exProcessor.ResetSearchHistoryIndex();
-        var history = _exProcessor.SearchHistory;
-        string pattern = history.Count > 0 ? history[0] : "";
-        EnterSearchMode(cmd.Motion == "q/", events);
-        if (pattern.Length == 0) return;
-        _cmdLine = pattern;
-        EmitCmdLine(events);
-    }
-
     private void ExecuteMacroRecordCommand(ParsedCommand cmd, List<VimEvent> events)
     {
         char register = cmd.Motion![1];
@@ -4912,6 +4891,5 @@ internal sealed partial class VimEngineRuntime
     }
 
     // Expose motion helpers for MotionEngine
-    private MotionEngine GetMotion() => new(_bufferManager.Current.Text);
 
 }

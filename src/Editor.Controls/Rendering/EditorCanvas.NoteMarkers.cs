@@ -122,22 +122,11 @@ public partial class EditorCanvas
 
     private void UpdateNoteToolTip(int hoveredLine)
     {
-        var custom = hoveredLine >= 0 && _noteMarkers.ContainsKey(hoveredLine) ? NoteToolTipContentProvider?.Invoke(hoveredLine) : null;
-        if (custom is null && (hoveredLine < 0 || !_noteMarkers.TryGetValue(hoveredLine, out var plain) || string.IsNullOrEmpty(plain.Tooltip)))
-        {
-            if (_noteToolTip is { } open) open.IsOpen = false;
-            return;
-        }
-        _noteToolTip ??= new System.Windows.Controls.ToolTip
-        {
-            PlacementTarget = this,
-            Placement = System.Windows.Controls.Primitives.PlacementMode.Mouse,
-            MaxWidth = 560,
-        };
-        _noteToolTip.IsOpen = false;   // 行が変わったらマウスの位置へ出し直す
-        _noteToolTip.Content = custom
-            ?? new System.Windows.Controls.TextBlock { Text = _noteMarkers[hoveredLine].Tooltip, TextWrapping = TextWrapping.Wrap };
-        _noteToolTip.IsOpen = true;
+        object? content = null;
+        if (_noteMarkers.TryGetValue(hoveredLine, out var marker))
+            content = NoteToolTipContentProvider?.Invoke(hoveredLine) ?? (string.IsNullOrEmpty(marker.Tooltip) ? null
+                : new System.Windows.Controls.TextBlock { Text = marker.Tooltip, TextWrapping = TextWrapping.Wrap });
+        ShowGutterToolTip(ref _noteToolTip, content, maxWidth: 560);
     }
 
     // ── 描画 ─────────────────────────────────────────────────────

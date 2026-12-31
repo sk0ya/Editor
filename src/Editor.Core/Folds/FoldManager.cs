@@ -189,7 +189,6 @@ public class FoldManager
         return -1;
     }
 
-    public int VisibleLineCount(int totalLines) => BuildVisibleLineMap(totalLines).Length; // uses cache
 
     // 行削除時のフォールド調整
     public void OnLinesDeleted(int startLine, int endLine)

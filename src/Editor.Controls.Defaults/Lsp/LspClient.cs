@@ -589,33 +589,20 @@ public sealed class LspClient : ILspClient
             else
                 return null;
 
-            // LocationLink: targetUri + targetSelectionRange
-            if (loc.TryGetProperty("targetUri", out var tu) && tu.GetString() is string targetUri)
-            {
-                int line = 0, col = 0;
-                if (loc.TryGetProperty("targetSelectionRange", out var tsr) &&
-                    tsr.TryGetProperty("start", out var start))
-                {
-                    line = start.TryGetProperty("line", out var l) ? l.GetInt32() : 0;
-                    col  = start.TryGetProperty("character", out var c) ? c.GetInt32() : 0;
-                }
-                return (LspUri.Normalize(targetUri), line, col);
-            }
+            // LocationLink: targetUri + targetSelectionRange / Location: uri + range
+            return StartOf(loc, "targetUri", "targetSelectionRange") ?? StartOf(loc, "uri", "range");
 
-            // Location: uri + range
-            if (loc.TryGetProperty("uri", out var u) && u.GetString() is string locUri)
+            static (string, int, int)? StartOf(JsonElement loc, string uriName, string rangeName)
             {
+                if (!loc.TryGetProperty(uriName, out var u) || u.GetString() is not string locUri) return null;
                 int line = 0, col = 0;
-                if (loc.TryGetProperty("range", out var range) &&
-                    range.TryGetProperty("start", out var start))
+                if (loc.TryGetProperty(rangeName, out var range) && range.TryGetProperty("start", out var start))
                 {
                     line = start.TryGetProperty("line", out var l) ? l.GetInt32() : 0;
                     col  = start.TryGetProperty("character", out var c) ? c.GetInt32() : 0;
                 }
                 return (LspUri.Normalize(locUri), line, col);
             }
-
-            return null;
         }
         catch { return null; }
     }
@@ -1332,129 +1319,67 @@ public sealed class LspClient : ILspClient
         return [.. tokens];
     }
 
-    public async Task<CallHierarchyItem?> PrepareCallHierarchyAsync(
-        string uri, LspPosition pos, CancellationToken ct = default)
+    // 階層（呼び出し・型）の要求は、最初の1件を選ぶ prepare と、その項目を渡して一覧を得るものの2通りしかない
+    private async Task<T?> PrepareHierarchyAsync<T>(
+        string method, string uri, LspPosition pos, Func<JsonElement, T?> parse, CancellationToken ct) where T : class
     {
         try
         {
-            var result = await _process.SendRequestAsync("textDocument/prepareCallHierarchy", new
+            var result = await _process.SendRequestAsync(method, new
             {
                 textDocument = new { uri },
                 position = new { line = pos.Line, character = pos.Character }
             }, ct);
-            if (result is null || result.Value.ValueKind != JsonValueKind.Array) return null;
-            var first = result.Value.EnumerateArray().FirstOrDefault();
-            if (first.ValueKind == JsonValueKind.Undefined) return null;
-            return ParseHierarchyItem<CallHierarchyItem>(first,
-                (name, kind, itemUri, range, sel, data) =>
-                    new CallHierarchyItem(name, kind, itemUri, range, sel, data));
+            if (result is not { ValueKind: JsonValueKind.Array } array) return null;
+            var first = array.EnumerateArray().FirstOrDefault();
+            return first.ValueKind == JsonValueKind.Undefined ? null : parse(first);
         }
         catch { return null; }
     }
 
-    public async Task<CallHierarchyIncomingCall[]?> GetIncomingCallsAsync(
-        CallHierarchyItem item, CancellationToken ct = default)
+    private async Task<T[]?> GetHierarchyAsync<T>(
+        string method, object item, Func<JsonElement, T?> parse, CancellationToken ct) where T : class
     {
         try
         {
-            var result = await _process.SendRequestAsync("callHierarchy/incomingCalls", new
-            {
-                item = SerializeHierarchyItem(
-                    item.Name, item.Kind, item.Uri, item.Range, item.SelectionRange, item.Data)
-            }, ct);
-            if (result is null || result.Value.ValueKind != JsonValueKind.Array) return null;
-            var list = new List<CallHierarchyIncomingCall>();
-            foreach (var el in result.Value.EnumerateArray())
-            {
-                if (!el.TryGetProperty("from", out var fromEl)) continue;
-                var from = ParseHierarchyItem<CallHierarchyItem>(fromEl,
-                    (name, kind, u, r, s, data) => new CallHierarchyItem(name, kind, u, r, s, data));
-                if (from is null) continue;
-                var ranges = ParseFromRanges(el);
-                list.Add(new CallHierarchyIncomingCall(from, ranges));
-            }
-            return [.. list];
+            var result = await _process.SendRequestAsync(method, new { item }, ct);
+            return result is { ValueKind: JsonValueKind.Array } array
+                ? [.. array.EnumerateArray().Select(parse).OfType<T>()]
+                : null;
         }
         catch { return null; }
     }
 
-    public async Task<CallHierarchyOutgoingCall[]?> GetOutgoingCallsAsync(
-        CallHierarchyItem item, CancellationToken ct = default)
-    {
-        try
-        {
-            var result = await _process.SendRequestAsync("callHierarchy/outgoingCalls", new
-            {
-                item = SerializeHierarchyItem(
-                    item.Name, item.Kind, item.Uri, item.Range, item.SelectionRange, item.Data)
-            }, ct);
-            if (result is null || result.Value.ValueKind != JsonValueKind.Array) return null;
-            var list = new List<CallHierarchyOutgoingCall>();
-            foreach (var el in result.Value.EnumerateArray())
-            {
-                if (!el.TryGetProperty("to", out var toEl)) continue;
-                var to = ParseHierarchyItem<CallHierarchyItem>(toEl,
-                    (name, kind, u, r, s, data) => new CallHierarchyItem(name, kind, u, r, s, data));
-                if (to is null) continue;
-                var ranges = ParseFromRanges(el);
-                list.Add(new CallHierarchyOutgoingCall(to, ranges));
-            }
-            return [.. list];
-        }
-        catch { return null; }
-    }
+    private static CallHierarchyItem? ParseCallItem(JsonElement el) => ParseHierarchyItem(el,
+        (name, kind, uri, range, sel, data) => new CallHierarchyItem(name, kind, uri, range, sel, data));
 
-    public async Task<TypeHierarchyItem?> PrepareTypeHierarchyAsync(
-        string uri, LspPosition pos, CancellationToken ct = default)
-    {
-        try
-        {
-            var result = await _process.SendRequestAsync("textDocument/prepareTypeHierarchy", new
-            {
-                textDocument = new { uri },
-                position = new { line = pos.Line, character = pos.Character }
-            }, ct);
-            if (result is null || result.Value.ValueKind != JsonValueKind.Array) return null;
-            var first = result.Value.EnumerateArray().FirstOrDefault();
-            if (first.ValueKind == JsonValueKind.Undefined) return null;
-            return ParseHierarchyItem<TypeHierarchyItem>(first,
-                (name, kind, itemUri, range, sel, data) =>
-                    new TypeHierarchyItem(name, kind, itemUri, range, sel, data));
-        }
-        catch { return null; }
-    }
+    private static TypeHierarchyItem? ParseTypeItem(JsonElement el) => ParseHierarchyItem(el,
+        (name, kind, uri, range, sel, data) => new TypeHierarchyItem(name, kind, uri, range, sel, data));
 
-    public async Task<TypeHierarchyItem[]?> GetSupertypesAsync(
-        TypeHierarchyItem item, CancellationToken ct = default)
-    {
-        try
-        {
-            var result = await _process.SendRequestAsync("typeHierarchy/supertypes", new
-            {
-                item = SerializeHierarchyItem(
-                    item.Name, item.Kind, item.Uri, item.Range, item.SelectionRange, item.Data)
-            }, ct);
-            if (result is null || result.Value.ValueKind != JsonValueKind.Array) return null;
-            return ParseTypeHierarchyItems(result.Value);
-        }
-        catch { return null; }
-    }
+    private static object Serialize(CallHierarchyItem i) => SerializeHierarchyItem(i.Name, i.Kind, i.Uri, i.Range, i.SelectionRange, i.Data);
+    private static object Serialize(TypeHierarchyItem i) => SerializeHierarchyItem(i.Name, i.Kind, i.Uri, i.Range, i.SelectionRange, i.Data);
 
-    public async Task<TypeHierarchyItem[]?> GetSubtypesAsync(
-        TypeHierarchyItem item, CancellationToken ct = default)
-    {
-        try
-        {
-            var result = await _process.SendRequestAsync("typeHierarchy/subtypes", new
-            {
-                item = SerializeHierarchyItem(
-                    item.Name, item.Kind, item.Uri, item.Range, item.SelectionRange, item.Data)
-            }, ct);
-            if (result is null || result.Value.ValueKind != JsonValueKind.Array) return null;
-            return ParseTypeHierarchyItems(result.Value);
-        }
-        catch { return null; }
-    }
+    public Task<CallHierarchyItem?> PrepareCallHierarchyAsync(string uri, LspPosition pos, CancellationToken ct = default) =>
+        PrepareHierarchyAsync("textDocument/prepareCallHierarchy", uri, pos, ParseCallItem, ct);
+
+    public Task<CallHierarchyIncomingCall[]?> GetIncomingCallsAsync(CallHierarchyItem item, CancellationToken ct = default) =>
+        GetHierarchyAsync("callHierarchy/incomingCalls", Serialize(item),
+            el => el.TryGetProperty("from", out var from) && ParseCallItem(from) is { } caller
+                ? new CallHierarchyIncomingCall(caller, ParseFromRanges(el)) : null, ct);
+
+    public Task<CallHierarchyOutgoingCall[]?> GetOutgoingCallsAsync(CallHierarchyItem item, CancellationToken ct = default) =>
+        GetHierarchyAsync("callHierarchy/outgoingCalls", Serialize(item),
+            el => el.TryGetProperty("to", out var to) && ParseCallItem(to) is { } callee
+                ? new CallHierarchyOutgoingCall(callee, ParseFromRanges(el)) : null, ct);
+
+    public Task<TypeHierarchyItem?> PrepareTypeHierarchyAsync(string uri, LspPosition pos, CancellationToken ct = default) =>
+        PrepareHierarchyAsync("textDocument/prepareTypeHierarchy", uri, pos, ParseTypeItem, ct);
+
+    public Task<TypeHierarchyItem[]?> GetSupertypesAsync(TypeHierarchyItem item, CancellationToken ct = default) =>
+        GetHierarchyAsync("typeHierarchy/supertypes", Serialize(item), ParseTypeItem, ct);
+
+    public Task<TypeHierarchyItem[]?> GetSubtypesAsync(TypeHierarchyItem item, CancellationToken ct = default) =>
+        GetHierarchyAsync("typeHierarchy/subtypes", Serialize(item), ParseTypeItem, ct);
 
     private static T? ParseHierarchyItem<T>(JsonElement el,
         Func<string, int, string, LspRange, LspRange, JsonElement?, T> factory) where T : class
@@ -1471,18 +1396,6 @@ public sealed class LspClient : ILspClient
             : range;
         var data = el.TryGetProperty("data", out var dataEl) ? dataEl.Clone() : (JsonElement?)null;
         return factory(name, kind, itemUri, range, sel, data);
-    }
-
-    private static TypeHierarchyItem[] ParseTypeHierarchyItems(JsonElement array)
-    {
-        var list = new List<TypeHierarchyItem>();
-        foreach (var el in array.EnumerateArray())
-        {
-            var item = ParseHierarchyItem<TypeHierarchyItem>(el,
-                (name, kind, u, r, s, data) => new TypeHierarchyItem(name, kind, u, r, s, data));
-            if (item is not null) list.Add(item);
-        }
-        return [.. list];
     }
 
     private static LspRange[] ParseFromRanges(JsonElement el)

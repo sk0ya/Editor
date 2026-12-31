@@ -169,18 +169,4 @@ public static class ExCommandLine
         return (mods, rest);
     }
 
-    /// <summary>修飾子と範囲を剥がしたコマンド名（先頭の英字の並び）。</summary>
-    public static string CommandName(string command)
-    {
-        var (_, rest) = ParseModifiers(command);
-        RangeResolver.TryScanRangePrefix(rest, out _, out var start);
-        var body = rest[start..].TrimStart();
-        var sb = new StringBuilder();
-        foreach (var c in body)
-        {
-            if (!char.IsLetter(c)) break;
-            sb.Append(c);
-        }
-        return sb.ToString();
-    }
 }

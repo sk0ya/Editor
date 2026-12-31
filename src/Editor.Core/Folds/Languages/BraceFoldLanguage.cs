@@ -19,22 +19,22 @@ public class BraceFoldLanguage : IFoldLanguage
     public IReadOnlyList<(int StartLine, int EndLine)> Detect(string[] lines)
     {
         var result = new List<(int, int)>();
-        AddBraceFolds(lines, result);
+        AddPairFolds(lines, result, "{", "}", singleQuotes: true);
         AddRegionFolds(lines, result);   // #region は C# のみ有効だが他言語で誤検出しても無害
         return result;
     }
 
-    internal static void AddBraceFolds(string[] lines, List<(int, int)> result)
+    /// <summary>対の括弧（<paramref name="opens"/> と <paramref name="closes"/> の同じ位置どうし）が複数行に渡る範囲を集める。
+    /// 文字列と // ・ /* */ の中は飛ばす。</summary>
+    internal static void AddPairFolds(string[] lines, List<(int, int)> result, string opens, string closes, bool singleQuotes)
     {
-        var stack = new Stack<int>();
+        var stack = new Stack<(char Open, int Line)>();
         bool inBlockComment = false;
 
         for (int i = 0; i < lines.Length; i++)
         {
             var line = lines[i];
-            bool inLineComment = false;
-            bool inString = false;
-            char stringChar = '"';
+            char quote = '\0';
 
             for (int j = 0; j < line.Length; j++)
             {
@@ -46,35 +46,25 @@ public class BraceFoldLanguage : IFoldLanguage
                     if (c == '*' && next == '/') { inBlockComment = false; j++; }
                     continue;
                 }
-                if (inLineComment) break;
-                if (inString)
+                if (quote != '\0')
                 {
-                    if (c == '\\') { j++; continue; }
-                    if (c == stringChar) inString = false;
+                    if (c == '\\') j++;
+                    else if (c == quote) quote = '\0';
                     continue;
                 }
 
-                if (c == '/' && next == '/') { inLineComment = true; continue; }
+                if (c == '/' && next == '/') break;
                 if (c == '/' && next == '*') { inBlockComment = true; j++; continue; }
-                if (c == '#' && IsLineComment(line, j)) { inLineComment = true; continue; } // Python/Ruby-style
-                if (c == '"' || c == '\'') { inString = true; stringChar = c; continue; }
+                if (c == '"' || (singleQuotes && c == '\'')) { quote = c; continue; }
 
-                if (c == '{') stack.Push(i);
-                else if (c == '}' && stack.Count > 0)
+                if (opens.Contains(c)) stack.Push((c, i));
+                else if (closes.IndexOf(c) is >= 0 and var pair && stack.Count > 0 && stack.Peek().Open == opens[pair])
                 {
-                    int start = stack.Pop();
+                    int start = stack.Pop().Line;
                     if (i > start) result.Add((start, i));
                 }
             }
         }
-    }
-
-    // # がコメント開始かどうか（CSS の色コードや C# の #region を除外）
-    private static bool IsLineComment(string line, int pos)
-    {
-        // C# 等では # は前置詞として使わない（行頭の #region は別途処理）
-        // ここでは無効にして AddBraceFolds では Python-style は対象外
-        return false;
     }
 
     internal static void AddRegionFolds(string[] lines, List<(int, int)> result)

@@ -660,19 +660,18 @@ public sealed class TextTransformOps(
         return cursor;
     }
 
+    private static (CursorPosition Start, CursorPosition End)? FindSurround(TextBuffer buf, char ch, CursorPosition cursor)
+    {
+        var textObjs = new TextObjectEngine(buf);
+        return ch is '"' or '\'' or '`'
+            ? textObjs.FindEnclosingQuote(ch, cursor, true)
+            : textObjs.FindEnclosingPair(GetSurroundOpen(ch), GetSurroundClose(ch), cursor, true);
+    }
+
     public CursorPosition ExecuteDeleteSurround(CursorPosition cursor, char ch, List<VimEvent> events)
     {
         var buf = bufferManager.Current.Text;
-        char openCh = GetSurroundOpen(ch);
-        char closeCh = GetSurroundClose(ch);
-
-        var textObjs = new TextObjectEngine(buf);
-        (CursorPosition Start, CursorPosition End)? pair;
-        if (ch is '"' or '\'' or '`')
-            pair = textObjs.FindEnclosingQuote(ch, cursor, true);
-        else
-            pair = textObjs.FindEnclosingPair(openCh, closeCh, cursor, true);
-
+        var pair = FindSurround(buf, ch, cursor);
         if (pair == null) { emitStatus(events, $"No surrounding '{ch}' found"); return cursor; }
 
         var (s, e) = pair.Value;
@@ -695,16 +694,7 @@ public sealed class TextTransformOps(
     public CursorPosition ExecuteChangeSurround(CursorPosition cursor, char from, char to, List<VimEvent> events)
     {
         var buf = bufferManager.Current.Text;
-        char openFrom = GetSurroundOpen(from);
-        char closeFrom = GetSurroundClose(from);
-
-        var textObjs = new TextObjectEngine(buf);
-        (CursorPosition Start, CursorPosition End)? pair;
-        if (from is '"' or '\'' or '`')
-            pair = textObjs.FindEnclosingQuote(from, cursor, true);
-        else
-            pair = textObjs.FindEnclosingPair(openFrom, closeFrom, cursor, true);
-
+        var pair = FindSurround(buf, from, cursor);
         if (pair == null) { emitStatus(events, $"No surrounding '{from}' found"); return cursor; }
 
         var (s, e) = pair.Value;

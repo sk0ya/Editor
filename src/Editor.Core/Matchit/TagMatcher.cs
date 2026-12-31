@@ -21,7 +21,6 @@ public static class TagMatcher
     private static readonly Regex _openTag = new(@"<([\w:\.\-]+)" + AttrPattern + ">", RegexOptions.Compiled);
     private static readonly Regex _selfCloseTag = new(@"<[\w:\.\-]+" + AttrPattern + @"\s*/>", RegexOptions.Compiled);
     private static readonly Regex _closeTag = new(@"</([\w:\.\-]+)\s*>", RegexOptions.Compiled);
-    private static readonly Regex _comment = new(@"<!--.*?-->", RegexOptions.Compiled);
 
     public static bool IsMarkupExtension(string? filePath)
     {
