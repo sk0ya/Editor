@@ -1,6 +1,6 @@
 # Editor
 
-`Editor` は、WPF で作られた Vim ライクなテキストエディタです。
+`Editor` は、WPF アプリに組み込む Vim ライクなテキストエディタ コントロールです（単体のアプリは含みません）。
 コアロジックと UI を分離した 3 層構成になっており、Vim 操作の多くを `Editor.Core` で処理します。
 
 ## 主な機能
@@ -31,17 +31,11 @@
 - Windows 10/11（WPF アプリ）
 - .NET SDK 9.0 以上
 
-## ビルド・実行
+## ビルド
 
 ```bash
 # ソリューション全体をビルド
 dotnet build Editor.sln
-
-# アプリ起動
-dotnet run --project src/Editor.App/
-
-# 指定ファイルを開いて起動（引数1つ目をファイルパスとして解釈）
-dotnet run --project src/Editor.App/ -- "C:\path\to\file.cs"
 
 # リリースビルド
 dotnet build Editor.sln -c Release
@@ -62,8 +56,7 @@ dotnet test tests/Editor.Core.Tests/ --filter "FullyQualifiedName~VimEngineTests
 依存方向は次の通りです。
 
 ```text
-Editor.App -> Editor.Controls -> Editor.Core
-Editor.App -> Editor.Controls.Defaults
+Editor.Controls -> Editor.Core
 Editor.Controls.Defaults -> Editor.Controls
 Editor.Controls.Defaults -> Editor.Core
 Editor.Core.Tests -> Editor.Core
@@ -75,8 +68,6 @@ Editor.Core.Tests -> Editor.Core
   `VimEditorControl` / `EditorCanvas` を含む、NuGet 化対象の WPF コントロール層
 - `src/Editor.Controls.Defaults`
   Git / LSP の既定実装をまとめた補助 DLL。`Editor.Controls` に注入して使う
-- `src/Editor.App`
-  メインウィンドウ、タブ管理、ファイルツリーなどのホストアプリ層
 - `tests/Editor.Core.Tests`
   `Editor.Core` のユニットテスト
 
@@ -100,7 +91,7 @@ dotnet add package sk0ya.Editor.Controls.Defaults --version 1.0.1
 
 `sk0ya.Editor.Core` は上記パッケージの依存として自動的に取得されます。
 
-`Editor.App` では `VimEditorControlDefaults.CreateOptions()` を使って既定の Git/LSP 実装を注入しています。
+ホストアプリでは `VimEditorControlDefaults.CreateOptions()` を使って既定の Git 実装を注入できます（LSP のセッションはホストが渡します）。
 
 ## NuGet 公開
 

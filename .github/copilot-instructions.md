@@ -7,11 +7,10 @@ Short, actionable guidance to help an AI coding agent be productive in this repo
 - Build solution: `dotnet build Editor.sln`
 - Run all tests (core tests): `dotnet test tests/Editor.Core.Tests/`
 - Run a single test: `dotnet test tests/Editor.Core.Tests/ --filter "FullyQualifiedName~VimEngineTests.DD_DeletesLine"`
-- Run the UI app: `dotnet run --project src/Editor.App/`
 
 ## Big picture (must-know)
 
-- Projects: `Editor.App` (WPF host) → `Editor.Controls` (WPF controls, rendering) → `Editor.Core` (pure logic). The dependency rule is strict: Editor.Core contains NO WPF or platform APIs.
+- Projects: `Editor.Controls.Defaults` (default Git/LSP implementations) → `Editor.Controls` (WPF controls, rendering) → `Editor.Core` (pure logic). The dependency rule is strict: Editor.Core contains NO WPF or platform APIs.
 - Core API: drive the editor via `VimEngine.ProcessKey(string key, bool ctrl, bool shift, bool alt)` → returns `IReadOnlyList<VimEvent>` which callers apply to UI/state.
 
 ## Key files & entry points (examples an agent will edit or call)
@@ -22,7 +21,6 @@ Short, actionable guidance to help an AI coding agent be productive in this repo
 - Ex commands: `src/Editor.Core/Engine/ExCommandProcessor.cs`
 - Buffer model: `src/Editor.Core/Buffer/TextBuffer.cs`, undo in `UndoManager.cs`
 - Controls & rendering: `src/Editor.Controls/VimEditorControl.xaml.cs` and `src/Editor.Controls/Rendering/EditorCanvas.cs`
-- App host: `src/Editor.App/MainWindow.xaml(.cs)` wires `VimEditorControl` events to file dialogs/tabs
 
 ## Project-specific patterns and gotchas
 
@@ -35,7 +33,7 @@ Short, actionable guidance to help an AI coding agent be productive in this repo
 ## How to add changes safely (recommended workflow)
 
 1. Modify core logic in `src/Editor.Core` and add or update unit tests in `tests/Editor.Core.Tests/`.
-2. Run `dotnet test` locally and ensure green before touching `Editor.Controls` or `Editor.App`.
+2. Run `dotnet test` locally and ensure green before touching `Editor.Controls`.
 3. When changing events sent from core, update `VimEvent` definitions in `src/Editor.Core/Engine/VimEvent.cs` and adjust `VimEditorControl.ProcessVimEvents`.
 4. Keep changes small and include at least one focused test covering the behavioural change.
 

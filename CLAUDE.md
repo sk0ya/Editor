@@ -14,9 +14,6 @@ dotnet test tests/Editor.Core.Tests/
 # Run a single test by name
 dotnet test tests/Editor.Core.Tests/ --filter "FullyQualifiedName~VimEngineTests.DD_DeletesLine"
 
-# Run the standalone app
-dotnet run --project src/Editor.App/
-
 # Build release
 dotnet build Editor.sln -c Release
 ```
@@ -26,7 +23,7 @@ dotnet build Editor.sln -c Release
 This is a WPF Vim editor split into three layers with a strict dependency rule: **Editor.Core has zero WPF dependencies**.
 
 ```
-Editor.App → Editor.Controls → Editor.Core
+Editor.Controls.Defaults → Editor.Controls → Editor.Core
 Editor.Core.Tests → Editor.Core
 ```
 
@@ -77,11 +74,9 @@ Key events are translated from `System.Windows.Input.Key` → vim key strings in
 - **Don't force layout on the key path.** `UpdateLayout()` runs the whole window's layout synchronously — including the canvas the same keystroke just invalidated — so it rendered twice per key (the breadcrumb did this). `ArrangeOverride` rebuilds the visual-line layout only when the text width or gutter width changed; content changes rebuild it at their own setter.
 - Anything added on the per-keystroke path belongs on a background thread or a debounce — see the Loomo design docs §31.12 / §31.14 / §31.15 / §31.20 for what that cost looked like when it was not.
 
-### Editor.App (net9.0-windows, WPF)
+### Editor.Controls.Defaults (net9.0-windows)
 
-Thin host: `MainWindow` wires `VimEditorControl` events (`SaveRequested`, `QuitRequested`, `OpenFileRequested`) to file dialogs and tab management. Command-line arguments are read in `Window_Loaded` — the first arg is treated as a file path to open.
-
-The layout is: Title bar (30 px) → main area with Activity Bar (48 px vertical strip of icon toggle buttons) → collapsible Sidebar (220 px default, resizable via `GridSplitter`) → `TabControl` editor area. The Sidebar hosts a `TreeView` bound to `FileTreeItem` (nested class in `MainWindow.xaml.cs`) which lazy-loads directory children using a placeholder pattern.
+Reusable implementations a host can inject: the Git service, the LSP process/client, and `VimEditorControlDefaults.CreateOptions()`. This repository ships no host application — windows, tabs, panes, dialogs and session files are the host's job (Loomo is the main one; try changes there with `-p:UseLocalEditor=true`).
 
 ## Adding a New Vim Command
 
