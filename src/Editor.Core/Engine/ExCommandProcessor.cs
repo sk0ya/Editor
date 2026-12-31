@@ -334,7 +334,7 @@ public class ExCommandProcessor
             if (!_rangeResolver.TryResolve(range, cursor, out _, out var target, out var gotoError, out _, clamp: true))
                 return new ExResult(false, gotoError);
             var line = _bufferManager.Current.Text.GetLine(target);
-            return new ExResult(true, null, VimEvent.CursorMoved(new CursorPosition(target, ExCommands.SubstituteCommands.FirstNonBlank(line))));
+            return new ExResult(true, null, new CursorMovedEvent(new CursorPosition(target, ExCommands.SubstituteCommands.FirstNonBlank(line))));
         }
 
         // :command / :delcommand / :comclear
@@ -389,7 +389,7 @@ public class ExCommandProcessor
         {
             var listing = Highlights.Execute(hi.Groups["args"].Value, hi.Groups["bang"].Success, out var hiError, out var changed);
             if (hiError != null) return new ExResult(false, hiError);
-            return new ExResult(true, listing, changed != null ? VimEvent.HighlightChanged(changed) : null);
+            return new ExResult(true, listing, changed != null ? new HighlightChangedEvent(changed) : null);
         }
 
         // :ls :b :bn :bp :bf :bl :bd :badd :only :wincmd :resize — see ExCommands/BufferWindowCommands.cs
@@ -447,16 +447,16 @@ public class ExCommandProcessor
                         ? cmd[5..].Trim()
                         : null;
             if (string.IsNullOrWhiteSpace(path)) path = null;
-            return new ExResult(true, null, VimEvent.NewTabRequested(path));
+            return new ExResult(true, null, new NewTabRequestedEvent(path));
         }
         if (cmd is "tabn" or "tabnext")
-            return new ExResult(true, null, VimEvent.NextTabRequested());
+            return new ExResult(true, null, new NextTabRequestedEvent());
         if (cmd is "tabp" or "tabprev" or "tabprevious" or "tabN" or "tabNext")
-            return new ExResult(true, null, VimEvent.PrevTabRequested());
+            return new ExResult(true, null, new PrevTabRequestedEvent());
         if (cmd is "tabc" or "tabclose")
-            return new ExResult(true, null, VimEvent.CloseTabRequested(false));
+            return new ExResult(true, null, new CloseTabRequestedEvent(false));
         if (cmd is "tabc!" or "tabclose!")
-            return new ExResult(true, null, VimEvent.CloseTabRequested(true));
+            return new ExResult(true, null, new CloseTabRequestedEvent(true));
 
         // :Format/:Rename/:Symbols/:CallHierarchy/:TypeHierarchy — see ExCommands/LspCommands.cs
         (int Start, int End)? formatRange = null;
@@ -479,31 +479,31 @@ public class ExCommandProcessor
 
         // Quickfix commands
         if (cmd is "copen" or "cope" or "clist" or "cl" or "cw" or "cwindow")
-            return new ExResult(true, null, VimEvent.QuickfixOpen());
+            return new ExResult(true, null, new QuickfixOpenRequestedEvent());
         if (cmd is "cclose" or "ccl")
-            return new ExResult(true, null, VimEvent.QuickfixClose());
+            return new ExResult(true, null, new QuickfixCloseRequestedEvent());
         if (TryParseQuickfixNav(cmd, "cn", "cnext", out var cnCount))
-            return new ExResult(true, null, VimEvent.QuickfixNext(ApplyRangeCount(range, cnCount)));
+            return new ExResult(true, null, new QuickfixNextEvent(ApplyRangeCount(range, cnCount)));
         if (TryParseQuickfixNav(cmd, "cp", "cprev", out var cpCount) ||
             TryParseQuickfixNav(cmd, "cp", "cprevious", out cpCount) ||
             TryParseQuickfixNav(cmd, "cN", "cNext", out cpCount))
-            return new ExResult(true, null, VimEvent.QuickfixPrev(ApplyRangeCount(range, cpCount)));
+            return new ExResult(true, null, new QuickfixPrevEvent(ApplyRangeCount(range, cpCount)));
         if (TryParseQuickfixGoto(cmd, range, out var ccIndex))
-            return new ExResult(true, null, VimEvent.QuickfixGoto(ccIndex));
+            return new ExResult(true, null, new QuickfixGotoEvent(ccIndex));
 
         // Location list commands
         if (cmd is "lopen" or "lope" or "llist" or "lli" or "lw" or "lwindow")
-            return new ExResult(true, null, VimEvent.LocationListOpen());
+            return new ExResult(true, null, new LocationListOpenRequestedEvent());
         if (cmd is "lclose" or "lcl")
-            return new ExResult(true, null, VimEvent.LocationListClose());
+            return new ExResult(true, null, new LocationListCloseRequestedEvent());
         if (TryParseQuickfixNav(cmd, "lne", "lnext", out var lnCount) || TryParseQuickfixNav(cmd, "ln", "lnext", out lnCount))
-            return new ExResult(true, null, VimEvent.LocationListNext(ApplyRangeCount(range, lnCount)));
+            return new ExResult(true, null, new LocationListNextEvent(ApplyRangeCount(range, lnCount)));
         if (TryParseQuickfixNav(cmd, "lp", "lprev", out var lpCount) ||
             TryParseQuickfixNav(cmd, "lp", "lprevious", out lpCount) ||
             TryParseQuickfixNav(cmd, "lN", "lNext", out lpCount))
-            return new ExResult(true, null, VimEvent.LocationListPrev(ApplyRangeCount(range, lpCount)));
+            return new ExResult(true, null, new LocationListPrevEvent(ApplyRangeCount(range, lpCount)));
         if (TryParseLocationListGoto(cmd, range, out var llIndex))
-            return new ExResult(true, null, VimEvent.LocationListGoto(llIndex));
+            return new ExResult(true, null, new LocationListGotoEvent(llIndex));
 
         // :cfirst :clast :cnfile :cpfile :colder :cnewer :cdo :cfdo（l 版も）、:lvimgrep — see ExCommands/ListCommands.cs
         if (ExCommands.ListCommands.TryHandle(cmd, range, out var listResult))
@@ -513,7 +513,7 @@ public class ExCommandProcessor
         // Vim と同じく略し方はどれでも：sp[lit]・new・vs[plit]・vne[w]
         if (TrySplitCommand(cmd, out var splitVertical, out var splitPath))
         {
-            return new ExResult(true, null, VimEvent.SplitRequested(splitVertical || modifiers.Vertical,
+            return new ExResult(true, null, new SplitRequestedEvent(splitVertical || modifiers.Vertical,
                 string.IsNullOrWhiteSpace(splitPath) ? null : splitPath));
         }
 
@@ -523,7 +523,7 @@ public class ExCommandProcessor
             var rest = cmd.Length > 4 ? cmd[4..].TrimStart('!').Trim() : "";
             if (string.IsNullOrEmpty(rest)) return new ExResult(false, "E471: Argument required");
             ParseGrepPattern(rest, out var gpat, out var gglob, out var gic);
-            return new ExResult(true, null, VimEvent.GrepRequested(gpat, gglob, gic));
+            return new ExResult(true, null, new GrepRequestedEvent(gpat, gglob, gic));
         }
         if ((cmd.StartsWith("vimgrep") && (cmd.Length == 7 || cmd[7] is ' ' or '!')) ||
             (cmd.StartsWith("vim") && cmd.Length > 3 && cmd[3] is ' ' or '!'))
@@ -532,7 +532,7 @@ public class ExCommandProcessor
             var rest = cmd.Length > verbLength ? cmd[verbLength..].TrimStart('!').Trim() : "";
             if (string.IsNullOrEmpty(rest)) return new ExResult(false, "E471: Argument required");
             ParseVimgrepPattern(rest, out var vpat, out var vglob, out var vic);
-            return new ExResult(true, null, VimEvent.GrepRequested(vpat, vglob, vic));
+            return new ExResult(true, null, new GrepRequestedEvent(vpat, vglob, vic));
         }
 
         // :grepreplace /{pattern}/{replacement}/[flags] [{glob}]
@@ -545,12 +545,12 @@ public class ExCommandProcessor
             if (string.IsNullOrEmpty(rest)) return new ExResult(false, "E471: Argument required");
             if (!TryParseProjectReplace(rest, out var pattern, out var replacement, out var glob, out var ignoreCase, out var parseError))
                 return new ExResult(false, parseError);
-            return new ExResult(true, null, VimEvent.ProjectReplaceRequested(pattern, replacement, glob, ignoreCase));
+            return new ExResult(true, null, new ProjectReplaceRequestedEvent(pattern, replacement, glob, ignoreCase));
         }
         if (cmd.StartsWith("creplace") && (cmd.Length == 8 || cmd[8] is ' ' or '!'))
         {
             var rest = cmd.Length > 8 ? cmd[8..].TrimStart('!').Trim() : "";
-            return new ExResult(true, null, VimEvent.QuickfixReplaceRequested(rest));
+            return new ExResult(true, null, new QuickfixReplaceRequestedEvent(rest));
         }
 
         // :s / :& / :&& / :~ / :g / :v / :sort / :retab — see ExCommands/SubstituteCommands.cs
@@ -571,28 +571,28 @@ public class ExCommandProcessor
             _lastShellCommand = shellCmd;
             var text = _bufferManager.Current.Text;
             if (string.IsNullOrEmpty(range))
-                return new ExResult(true, null, VimEvent.ShellCommandRequested(new ShellCommandRequest(
+                return new ExResult(true, null, new ShellCommandRequestedEvent(new ShellCommandRequest(
                     shellCmd, ShellCommandMode.Show, cursor.Line, cursor.Line, null, text.Version, EffectiveWorkingDirectory, _bufferManager.Current.Id)));
             if (!_rangeResolver.TryResolve(range, cursor, out var filterStart, out var filterEnd, out var filterError, out _))
                 return new ExResult(false, filterError);
             var input = string.Join("\n", text.GetLines(filterStart, filterEnd)) + "\n";
-            return new ExResult(true, null, VimEvent.ShellCommandRequested(new ShellCommandRequest(
+            return new ExResult(true, null, new ShellCommandRequestedEvent(new ShellCommandRequest(
                 shellCmd, ShellCommandMode.Filter, filterStart, filterEnd, input, text.Version, EffectiveWorkingDirectory, _bufferManager.Current.Id)));
         }
 
         // :preview  :mdpreview
         if (cmd == "preview" || cmd == "mdpreview")
-            return new ExResult(true, null, VimEvent.MarkdownPreviewRequested());
+            return new ExResult(true, null, new MarkdownPreviewRequestedEvent());
 
         // :terms  :termnext  :termprev  :termselect N  :termclose[!] [N]
         if (cmd == "terms")
-            return new ExResult(true, null, VimEvent.TerminalCommandRequested(TerminalCommandKind.List));
+            return new ExResult(true, null, new TerminalCommandRequestedEvent(TerminalCommandKind.List));
 
         if (cmd == "termnext")
-            return new ExResult(true, null, VimEvent.TerminalCommandRequested(TerminalCommandKind.Next));
+            return new ExResult(true, null, new TerminalCommandRequestedEvent(TerminalCommandKind.Next));
 
         if (cmd == "termprev")
-            return new ExResult(true, null, VimEvent.TerminalCommandRequested(TerminalCommandKind.Previous));
+            return new ExResult(true, null, new TerminalCommandRequestedEvent(TerminalCommandKind.Previous));
 
         if (cmd == "termselect" || cmd.StartsWith("termselect "))
         {
@@ -601,7 +601,7 @@ public class ExCommandProcessor
                 : "";
             if (!TryParseTerminalNumber(rest, out var terminalNumber))
                 return new ExResult(false, "Invalid terminal number");
-            return new ExResult(true, null, VimEvent.TerminalCommandRequested(TerminalCommandKind.Select, terminalNumber));
+            return new ExResult(true, null, new TerminalCommandRequestedEvent(TerminalCommandKind.Select, terminalNumber));
         }
 
         if (cmd == "termclose" || cmd == "termclose!" || cmd.StartsWith("termclose ") || cmd.StartsWith("termclose! "))
@@ -610,17 +610,17 @@ public class ExCommandProcessor
             var prefixLength = force ? "termclose!".Length : "termclose".Length;
             var rest = cmd.Length > prefixLength ? cmd[prefixLength..].Trim() : "";
             if (rest.Length == 0)
-                return new ExResult(true, null, VimEvent.TerminalCommandRequested(TerminalCommandKind.Close, force: force));
+                return new ExResult(true, null, new TerminalCommandRequestedEvent(TerminalCommandKind.Close, Force: force));
             if (!TryParseTerminalNumber(rest, out var terminalNumber))
                 return new ExResult(false, "Invalid terminal number");
-            return new ExResult(true, null, VimEvent.TerminalCommandRequested(TerminalCommandKind.Close, terminalNumber, force));
+            return new ExResult(true, null, new TerminalCommandRequestedEvent(TerminalCommandKind.Close, terminalNumber, force));
         }
 
         // :terminal [cmd]  :term [cmd]
         if (cmd == "terminal" || cmd == "term" || cmd.StartsWith("terminal ") || cmd.StartsWith("term "))
         {
             var rest = cmd.Contains(' ') ? cmd[(cmd.IndexOf(' ') + 1)..].Trim() : null;
-            return new ExResult(true, null, VimEvent.TerminalRequested(rest?.Length > 0 ? rest : null));
+            return new ExResult(true, null, new TerminalRequestedEvent(rest?.Length > 0 ? rest : null));
         }
 
         // :mksession[!] [file]  :mks[!] [file]
@@ -632,7 +632,7 @@ public class ExCommandProcessor
             if (!Path.IsPathRooted(path)) path = Path.GetFullPath(Path.Combine(EffectiveWorkingDirectory ?? Directory.GetCurrentDirectory(), path));
             if (!mks.Groups["bang"].Success && File.Exists(path))
                 return new ExResult(false, $"E189: \"{path}\" exists (add ! to override)");
-            return new ExResult(true, null, VimEvent.MkSessionRequested(path));
+            return new ExResult(true, null, new MkSessionRequestedEvent(path));
         }
 
         // :source [file]  :so [file]
@@ -642,7 +642,7 @@ public class ExCommandProcessor
             if (rest.Length == 0) return new ExResult(false, "E471: Argument required");
             if (!Path.IsPathRooted(rest) && !rest.StartsWith('~'))
                 rest = Path.GetFullPath(Path.Combine(EffectiveWorkingDirectory ?? Directory.GetCurrentDirectory(), rest));
-            return new ExResult(true, null, VimEvent.SourceRequested(rest));
+            return new ExResult(true, null, new SourceRequestedEvent(rest));
         }
 
         // :scriptnames — list sourced vim scripts in load order
@@ -776,7 +776,7 @@ public class ExCommandProcessor
         // :noh / :nohlsearch — temporarily clear search highlight without disabling hlsearch.
         // HlSearch stays true so that n/N will re-enable highlights on the next search move.
         if (cmd is "noh" or "nohl" or "nohlsearch" or "nohls")
-            return new ExResult(true, null, VimEvent.SearchChanged("", 0));
+            return new ExResult(true, null, new SearchResultChangedEvent("", 0));
 
         // :pwd — このエディタの作業フォルダー（相対パスの基点）。プロセスの作業フォルダーは変えない・見ない。
         if (cmd is "pwd" or "pw")
@@ -879,13 +879,13 @@ public class ExCommandProcessor
         var setf = Regex.Match(cmd, @"^setf(?:i|il|ile|ilet|ilety|iletyp|iletype)?\s+(?<type>\S+)$");
         if (setf.Success)
         {
-            result = new ExResult(true, null, VimEvent.FileTypeRequested(setf.Groups["type"].Value));
+            result = new ExResult(true, null, new FileTypeRequestedEvent(setf.Groups["type"].Value));
             return true;
         }
         var setft = Regex.Match(cmd, @"^(?:set|se|setl|setlocal)\s+(?:ft|filetype)=(?<type>\S*)$");
         if (setft.Success)
         {
-            result = new ExResult(true, null, VimEvent.FileTypeRequested(setft.Groups["type"].Value));
+            result = new ExResult(true, null, new FileTypeRequestedEvent(setft.Groups["type"].Value));
             return true;
         }
         if (Regex.IsMatch(cmd, @"^(?:set|se|setl|setlocal)\s+(?:ft|filetype)\??$"))

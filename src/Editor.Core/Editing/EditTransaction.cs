@@ -168,12 +168,12 @@ public sealed class EditTransactionService(
 
         syntax.Invalidate();
         var insertionIndex = events.FindIndex(
-            e => e.Type is VimEventType.TextChanged or VimEventType.CursorMoved);
+            e => e is TextChangedEvent or CursorMovedEvent);
         if (insertionIndex < 0)
             insertionIndex = events.Count;
         RemoveTextAndCursorEvents(events);
-        events.Insert(insertionIndex, VimEvent.TextChanged());
-        events.Insert(insertionIndex + 1, VimEvent.CursorMoved(finalCursor));
+        events.Insert(insertionIndex, new TextChangedEvent());
+        events.Insert(insertionIndex + 1, new CursorMovedEvent(finalCursor));
         return new EditTransactionResult(true, true, finalCursor, repeatMetadata);
     }
 
@@ -198,7 +198,7 @@ public sealed class EditTransactionService(
     private static void RemoveTextAndCursorEvents(List<VimEvent> events)
     {
         for (var i = events.Count - 1; i >= 0; i--)
-            if (events[i].Type is VimEventType.TextChanged or VimEventType.CursorMoved)
+            if (events[i] is TextChangedEvent or CursorMovedEvent)
                 events.RemoveAt(i);
     }
 }

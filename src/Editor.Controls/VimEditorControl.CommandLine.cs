@@ -51,7 +51,7 @@ public partial class VimEditorControl
             return false;
         }
         _engine.Config.SourceFile(path);
-        ProcessVimEvents([VimEvent.OptionsChanged(), VimEvent.HighlightChanged("")]);
+        ProcessVimEvents([new OptionsChangedEvent(), new HighlightChangedEvent("")]);
         ShowMessageOnBar($"\"{path}\" を読み込みました");
         return true;
     }

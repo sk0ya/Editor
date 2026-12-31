@@ -308,15 +308,15 @@ public class ExCommandProcessorTests
 
         Assert.True(result.Success);
         Assert.NotNull(result.Event);
-        Assert.Equal(VimEventType.GitStatusRequested, result.Event.Type);
+        Assert.IsType<GitStatusRequestedEvent>(result.Event);
     }
 
     [Theory]
-    [InlineData("Git push", VimEventType.GitPushRequested)]
-    [InlineData("Gpush", VimEventType.GitPushRequested)]
-    [InlineData("Git pull", VimEventType.GitPullRequested)]
-    [InlineData("Gpull", VimEventType.GitPullRequested)]
-    public void GitRemoteCommands_ProduceExpectedEvents(string command, VimEventType eventType)
+    [InlineData("Git push", typeof(GitPushRequestedEvent))]
+    [InlineData("Gpush", typeof(GitPushRequestedEvent))]
+    [InlineData("Git pull", typeof(GitPullRequestedEvent))]
+    [InlineData("Gpull", typeof(GitPullRequestedEvent))]
+    public void GitRemoteCommands_ProduceExpectedEvents(string command, Type eventType)
     {
         var (processor, _) = CreateProcessor();
 
@@ -324,7 +324,7 @@ public class ExCommandProcessorTests
 
         Assert.True(result.Success);
         Assert.NotNull(result.Event);
-        Assert.Equal(eventType, result.Event.Type);
+        Assert.IsType(eventType, result.Event);
     }
 
     [Fact]
@@ -688,7 +688,7 @@ public class ExCommandProcessorTests
         Assert.True(options.HlSearch);
         // A SearchResultChanged event with an empty pattern is emitted to clear the canvas.
         Assert.NotNull(result.Event);
-        Assert.Equal(VimEventType.SearchResultChanged, result.Event.Type);
+        Assert.IsType<SearchResultChangedEvent>(result.Event);
         var srce = Assert.IsType<SearchResultChangedEvent>(result.Event);
         Assert.Equal("", srce.Pattern);
     }
@@ -709,7 +709,7 @@ public class ExCommandProcessorTests
         Assert.True(options.HlSearch);
         // A SearchResultChanged event with an empty pattern is emitted to clear the canvas.
         Assert.NotNull(result.Event);
-        Assert.Equal(VimEventType.SearchResultChanged, result.Event.Type);
+        Assert.IsType<SearchResultChangedEvent>(result.Event);
         var srce = Assert.IsType<SearchResultChangedEvent>(result.Event);
         Assert.Equal("", srce.Pattern);
     }
@@ -846,7 +846,7 @@ public class ExCommandProcessorTests
 
         Assert.True(result.Success);
         Assert.NotNull(result.Event);
-        Assert.Equal(VimEventType.LocationListOpenRequested, result.Event.Type);
+        Assert.IsType<LocationListOpenRequestedEvent>(result.Event);
     }
 
     [Theory]
@@ -860,7 +860,7 @@ public class ExCommandProcessorTests
 
         Assert.True(result.Success);
         Assert.NotNull(result.Event);
-        Assert.Equal(VimEventType.WorkspaceDiagnosticsRequested, result.Event.Type);
+        Assert.IsType<WorkspaceDiagnosticsRequestedEvent>(result.Event);
     }
 
     [Theory]
@@ -874,7 +874,7 @@ public class ExCommandProcessorTests
 
         Assert.True(result.Success);
         Assert.NotNull(result.Event);
-        Assert.Equal(VimEventType.LocationListCloseRequested, result.Event.Type);
+        Assert.IsType<LocationListCloseRequestedEvent>(result.Event);
     }
 
     [Theory]

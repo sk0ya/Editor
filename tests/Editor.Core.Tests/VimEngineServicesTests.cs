@@ -16,7 +16,7 @@ public class VimEngineServicesTests
         var first = new VimEngine();
         first.KeyBindings.Register(
             new("test.shared-x", VimModeSet.Normal, "x"),
-            _ => [VimEvent.StatusMessage("custom")]);
+            _ => [new StatusMessageEvent("custom")]);
         var second = new VimEngine();
         second.SetText("abc");
 
@@ -31,7 +31,7 @@ public class VimEngineServicesTests
         var services = VimEngineServices.CreateIsolated();
         services.KeyBindings.Register(
             new("test.shared-x", VimModeSet.Normal, "x"),
-            _ => [VimEvent.StatusMessage("custom")]);
+            _ => [new StatusMessageEvent("custom")]);
         var first = new VimEngine(engineServices: services);
         var second = new VimEngine(engineServices: services);
 

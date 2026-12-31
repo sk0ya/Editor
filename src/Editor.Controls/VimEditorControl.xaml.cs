@@ -25,234 +25,6 @@ using Editor.Core.Extensibility;
 
 namespace Editor.Controls;
 
-public class SaveRequestedEventArgs(string? filePath, bool isVirtual = false, string? documentId = null) : EventArgs
-{
-    public string? FilePath { get; } = filePath;
-    /// <summary>True when the saved buffer is a virtual document (see <see cref="VimEditorControl.OpenVirtualDocument"/>).</summary>
-    public bool IsVirtual { get; } = isVirtual;
-    /// <summary>The id returned by <see cref="VimEditorControl.OpenVirtualDocument"/>, or null for file-backed buffers.</summary>
-    public string? DocumentId { get; } = documentId;
-}
-public class QuitRequestedEventArgs(bool force, bool afterWrite = false) : EventArgs
-{
-    public bool Force { get; } = force;
-    /// <summary>:wqa / :xa — close once the saves just requested (SaveRequested / the workbench) have finished.</summary>
-    public bool AfterWrite { get; } = afterWrite;
-}
-public class OpenFileRequestedEventArgs(string filePath, int line = 0, int column = 0) : EventArgs
-{
-    public string FilePath { get; } = filePath;
-    public int Line { get; } = line;
-    public int Column { get; } = column;
-}
-public sealed class WorkspaceEditRequestedEventArgs(
-    IReadOnlyDictionary<string, IReadOnlyList<LspTextEdit>> changes,
-    IReadOnlyDictionary<string, int?>? documentVersions,
-    IReadOnlyList<LspFileOperation>? fileOperations = null,
-    string? currentFilePath = null,
-    string? currentOriginalText = null,
-    string? currentUpdatedText = null,
-    IReadOnlyDictionary<string, string>? expectedTexts = null) : EventArgs
-{
-    public IReadOnlyDictionary<string, IReadOnlyList<LspTextEdit>> Changes { get; } = changes;
-    public IReadOnlyDictionary<string, int?>? DocumentVersions { get; } = documentVersions;
-
-    /// <summary>ファイルの作成・改名・削除。「クラスに抽出」「型をファイルへ移動」は
-    /// 本文の編集とセットでこれを伴う。ホストは<b>作成を編集より先に</b>行うこと
-    /// （新規ファイルへの編集がディスク上の実体を前提にしているため）。</summary>
-    public IReadOnlyList<LspFileOperation> FileOperations { get; } = fileOperations ?? [];
-    /// <summary>このEditorの現在バッファに対する変更。ホストのpreview表示へ含めるための情報で、
-    /// <see cref="Changes"/>には重複して載せない。ホストが未接続でも現在バッファの適用は継続する。</summary>
-    public string? CurrentFilePath { get; } = currentFilePath;
-    public string? CurrentOriginalText { get; } = currentOriginalText;
-    public string? CurrentUpdatedText { get; } = currentUpdatedText;
-    /// <summary>ホストが適用前に検証する、ローカル生成WorkspaceEditの期待本文。</summary>
-    public IReadOnlyDictionary<string, string>? ExpectedTexts { get; } = expectedTexts;
-    public bool Handled { get; set; }
-    public string? Error { get; set; }
-
-    /// <summary>ホストが<b>利用者の意思で</b>適用を取りやめた（編集プレビューで「キャンセル」を押した等）。
-    /// <see cref="Error"/> に文言を入れて伝えると「失敗」として報告されてしまう——取り消しは失敗ではないので、
-    /// こちらを true にする。エディタは現在バッファへも何も書かない。</summary>
-    public bool Cancelled { get; set; }
-}
-public class NewTabRequestedEventArgs(string? filePath) : EventArgs
-{
-    public string? FilePath { get; } = filePath;
-}
-public class SplitRequestedEventArgs(bool vertical, string? filePath = null) : EventArgs
-{
-    public bool Vertical { get; } = vertical;
-    public string? FilePath { get; } = filePath;
-}
-public class WindowNavRequestedEventArgs(WindowNavDir dir) : EventArgs
-{
-    public WindowNavDir Dir { get; } = dir;
-}
-public class WindowCloseRequestedEventArgs(bool force, bool afterWrite = false) : EventArgs
-{
-    public bool Force { get; } = force;
-    /// <summary>:wq / :x / ZZ — close once the save just requested through SaveRequested has finished.</summary>
-    public bool AfterWrite { get; } = afterWrite;
-}
-public class CloseTabRequestedEventArgs(bool force) : EventArgs
-{
-    public bool Force { get; } = force;
-}
-public class ModeChangedEventArgs(VimMode mode) : EventArgs
-{
-    public VimMode Mode { get; } = mode;
-}
-public class FindReferenceItem(string filePath, int line, int col, string? preview = null)
-{
-    public string FilePath { get; } = filePath;
-    public int Line { get; } = line;
-    public int Col { get; } = col;
-    public string? Preview { get; } = preview;
-}
-public class FindReferencesResultEventArgs(
-    IReadOnlyList<FindReferenceItem> items,
-    string symbolName,
-    string titlePrefix = "REFERENCES") : EventArgs
-{
-    public IReadOnlyList<FindReferenceItem> Items { get; } = items;
-    public string SymbolName { get; } = symbolName;
-    public string TitlePrefix { get; } = titlePrefix;
-}
-public class GrepRequestedEventArgs(string pattern, string? fileGlob, bool ignoreCase) : EventArgs
-{
-    public string Pattern { get; } = pattern;
-    public string? FileGlob { get; } = fileGlob;
-    public bool IgnoreCase { get; } = ignoreCase;
-}
-
-public class ProjectReplaceRequestedEventArgs(string pattern, string replacement, string? fileGlob, bool ignoreCase) : EventArgs
-{
-    public string Pattern { get; } = pattern;
-    public string Replacement { get; } = replacement;
-    public string? FileGlob { get; } = fileGlob;
-    public bool IgnoreCase { get; } = ignoreCase;
-}
-public class DocumentSymbolItem(string name, SymbolKind kind, int line, int col, int depth)
-{
-    public string Name { get; } = name;
-    public SymbolKind Kind { get; } = kind;
-    public int Line { get; } = line;
-    public int Col { get; } = col;
-    public int Depth { get; } = depth;
-}
-public class DocumentSymbolsResultEventArgs(IReadOnlyList<DocumentSymbolItem> items) : EventArgs
-{
-    public IReadOnlyList<DocumentSymbolItem> Items { get; } = items;
-}
-public class GitOutputRequestedEventArgs(string title, string content) : EventArgs
-{
-    public string Title { get; } = title;
-    public string Content { get; } = content;
-}
-public class GitCommitRequestedEventArgs(string? filePath, string template) : EventArgs
-{
-    public string? FilePath { get; } = filePath;
-    public string Template { get; } = template;
-}
-/// <summary>
-/// Raised when a link is activated (Ctrl+Click on a detected URL, or <c>gx</c>).
-/// Set <see cref="Handled"/> to <c>true</c> to suppress the default behavior
-/// (opening the URL with the OS shell via <see cref="System.Diagnostics.Process.Start(System.Diagnostics.ProcessStartInfo)"/>).
-/// </summary>
-public class LinkClickedEventArgs(string url) : EventArgs
-{
-    public string Url { get; } = url;
-    public bool Handled { get; set; }
-}
-
-/// <summary>
-/// Raised when a file-path link is activated (Ctrl+Click on a detected path).
-/// <see cref="Path"/> is an absolute path; <see cref="IsDirectory"/> indicates whether it
-/// points at a directory. Set <see cref="Handled"/> to <c>true</c> to suppress the default
-/// behavior (opening a file in the editor via <c>OpenFileRequested</c>, or a directory in the
-/// OS file explorer).
-/// </summary>
-public class FileLinkClickedEventArgs(string path, bool isDirectory) : EventArgs
-{
-    public string Path { get; } = path;
-    public bool IsDirectory { get; } = isDirectory;
-    public bool Handled { get; set; }
-}
-
-/// <summary>
-/// Raised by <see cref="VimEditorControl.ContextMenuBuilding"/> while the right-click menu is built,
-/// after the editor's own items. Hosts append their own entries to <see cref="Menu"/> (typically
-/// guarded by <see cref="HasSelection"/> and acting on <see cref="SelectedText"/>).
-/// </summary>
-public class EditorContextMenuBuildingEventArgs(
-    string selectedText, bool hasSelection, System.Windows.Controls.ContextMenu menu,
-    Git.EditorBlameLine? blameLine = null,
-    System.Windows.Controls.MenuItem? navigateMenu = null) : EventArgs
-{
-    /// <summary>The current selection text (empty when nothing is selected).</summary>
-    public string SelectedText { get; } = selectedText;
-
-    /// <summary>Whether there is a non-empty selection.</summary>
-    public bool HasSelection { get; } = hasSelection;
-
-    /// <summary>The menu being built. Append <see cref="System.Windows.Controls.MenuItem"/>s or
-    /// separators here; unstyled additions inherit the editor's dark menu style.</summary>
-    public System.Windows.Controls.ContextMenu Menu { get; } = menu;
-
-    /// <summary>
-    /// When the right-click landed on the blame gutter (<c>:Gblame</c> active), the commit info for
-    /// that line; otherwise <c>null</c>. Hosts can use this to offer commit-specific actions
-    /// (open the diff, show the file history, …). When set, the editor omits its own text-editing
-    /// items so the menu is blame-focused.
-    /// </summary>
-    public Git.EditorBlameLine? BlameLine { get; } = blameLine;
-
-    /// <summary>
-    /// The editor's own "Go To" submenu (definition / implementation / type definition /
-    /// declaration / references), or <c>null</c> when no language server backs this buffer.
-    /// Hosts that have their own navigation command (a Peek variant, say) should append it
-    /// <b>here</b> rather than to <see cref="Menu"/>, so every "go somewhere" entry stays in one
-    /// place instead of being scattered down the menu.
-    /// </summary>
-    public System.Windows.Controls.MenuItem? NavigateMenu { get; } = navigateMenu;
-}
-
-/// <summary>The kind of a text selection (mirrors the engine's selection type).</summary>
-public enum SelectionKind { Character, Line, Block }
-
-/// <summary>
-/// Caret (cursor) position exposed to hosts. <see cref="Line"/> and <see cref="Column"/>
-/// are 0-based; use <see cref="DisplayLine"/>/<see cref="DisplayColumn"/> for 1-based display.
-/// </summary>
-public sealed record CaretInfo(int Line, int Column)
-{
-    /// <summary>1-based line number for display.</summary>
-    public int DisplayLine => Line + 1;
-    /// <summary>1-based column number for display.</summary>
-    public int DisplayColumn => Column + 1;
-}
-
-/// <summary>
-/// A text selection exposed to hosts. Positions are 0-based and normalized so
-/// (<see cref="StartLine"/>, <see cref="StartColumn"/>) is never after the end.
-/// </summary>
-public sealed record TextSelectionInfo(
-    int StartLine, int StartColumn,
-    int EndLine, int EndColumn,
-    SelectionKind Kind,
-    string Text);
-
-/// <summary>Snapshot of metadata about the document currently shown in the editor.</summary>
-public sealed record DocumentMeta(
-    string? FilePath,
-    bool IsVirtual,
-    string? DocumentId,
-    bool IsModified,
-    int LineCount,
-    string? Language,
-    VimMode Mode);
-
 public partial class VimEditorControl : UserControl, Editor.Controls.Ime.IEditorTextStoreHost, IDisposable
 {
     /// <summary>Commands available to host palettes and programmatic invocation.</summary>
@@ -531,16 +303,16 @@ public partial class VimEditorControl : UserControl, Editor.Controls.Ime.IEditor
     private ITfDisplayAttributeMgr? _tsfDisplayAttrMgr;
 
     public event EventHandler<SaveRequestedEventArgs>? SaveRequested;
-    public event EventHandler<QuitRequestedEventArgs>? QuitRequested;
+    public event EventHandler<QuitRequestedEvent>? QuitRequested;
     public event EventHandler<OpenFileRequestedEventArgs>? OpenFileRequested;
     /// <summary>複数文書のLSP編集のうち、現在バッファ以外をホストへ適用依頼する。</summary>
     public event EventHandler<WorkspaceEditRequestedEventArgs>? WorkspaceEditRequested;
-    public event EventHandler<NewTabRequestedEventArgs>? NewTabRequested;
-    public event EventHandler<SplitRequestedEventArgs>? SplitRequested;
+    public event EventHandler<NewTabRequestedEvent>? NewTabRequested;
+    public event EventHandler<SplitRequestedEvent>? SplitRequested;
     public event EventHandler? NextTabRequested;
     public event EventHandler? PrevTabRequested;
-    public event EventHandler<CloseTabRequestedEventArgs>? CloseTabRequested;
-    public event EventHandler<ModeChangedEventArgs>? ModeChanged;
+    public event EventHandler<CloseTabRequestedEvent>? CloseTabRequested;
+    public event EventHandler<ModeChangedEvent>? ModeChanged;
     public event EventHandler? BufferChanged;
     /// <summary>Raised when the current LSP document diagnostics are replaced.</summary>
     public event EventHandler? LspDiagnosticsChanged;
@@ -569,8 +341,8 @@ public partial class VimEditorControl : UserControl, Editor.Controls.Ime.IEditor
     public event EventHandler<int>? LocationListNextRequested;
     public event EventHandler<int>? LocationListPrevRequested;
     public event EventHandler<int>? LocationListGotoRequested;
-    public event EventHandler<GrepRequestedEventArgs>? GrepRequested;
-    public event EventHandler<ProjectReplaceRequestedEventArgs>? ProjectReplaceRequested;
+    public event EventHandler<GrepRequestedEvent>? GrepRequested;
+    public event EventHandler<ProjectReplaceRequestedEvent>? ProjectReplaceRequested;
     public event EventHandler<string>? QuickfixReplaceRequested;
     public event EventHandler<GitOutputRequestedEventArgs>? GitOutputRequested;
     public event EventHandler<GitCommitRequestedEventArgs>? GitCommitRequested;
@@ -578,8 +350,8 @@ public partial class VimEditorControl : UserControl, Editor.Controls.Ime.IEditor
     public event EventHandler<Git.BlameCommitClickedEventArgs>? BlameCommitClicked;
     public event EventHandler<LinkClickedEventArgs>? LinkClicked;
     public event EventHandler<FileLinkClickedEventArgs>? FileLinkClicked;
-    public event EventHandler<WindowNavRequestedEventArgs>? WindowNavRequested;
-    public event EventHandler<WindowCloseRequestedEventArgs>? WindowCloseRequested;
+    public event EventHandler<WindowNavRequestedEvent>? WindowNavRequested;
+    public event EventHandler<WindowCloseRequestedEvent>? WindowCloseRequested;
     public event EventHandler<string>? MkSessionRequested;
     public event EventHandler<string>? SourceRequested;
     public event EventHandler<string?>? TerminalRequested;
@@ -598,8 +370,6 @@ public partial class VimEditorControl : UserControl, Editor.Controls.Ime.IEditor
     /// A fresh menu is built on every right-click, so handlers don't need to remove prior additions.
     /// </summary>
     public event EventHandler<EditorContextMenuBuildingEventArgs>? ContextMenuBuilding;
-
-    public VimMode CurrentMode => _engine.Mode;
 
     /// <summary>
     /// Enables or disables Vim modal editing. When set to <c>false</c> the control
@@ -622,27 +392,6 @@ public partial class VimEditorControl : UserControl, Editor.Controls.Ime.IEditor
             ProcessVimEvents(_engine.SetVimEnabled(value));
         }
     }
-
-    /// <summary>
-    /// When <c>true</c>, hides all editor chrome — the line-number gutter (and fold/git
-    /// column), the status bar, the scrollbar, and the minimap — so the control looks like
-    /// a plain <c>TextBox</c>. This is purely visual: Vim modal editing still works (use
-    /// <see cref="VimEnabled"/> to turn that off). Defaults to <c>false</c>.
-    /// </summary>
-    public bool MinimalChrome
-    {
-        get => _minimalChrome;
-        set
-        {
-            if (_minimalChrome == value) return;
-            _minimalChrome = value;
-            // Status bar follows the preset, but stays collapsed if a shared bar is in use.
-            StatusBar.Visibility = (value || _sharedStatusBar != null)
-                ? Visibility.Collapsed : Visibility.Visible;
-            UpdateAll();
-        }
-    }
-    private bool _minimalChrome;
 
     public string Text => _engine.CurrentBuffer.Text.GetText();
     public string? FilePath => _engine.CurrentBuffer.FilePath;
@@ -2330,23 +2079,6 @@ public partial class VimEditorControl : UserControl, Editor.Controls.Ime.IEditor
     /// </summary>
     public void LoadFile(string path, PreparedFileLoad? prepared) => LoadFileCore(path, prepared);
 
-    /// <summary>
-    /// Opens a file with the disk work — the <c>.editorconfig</c> walk, reading the bytes, encoding
-    /// and binary detection, decoding and splitting into lines — done on a background thread, so the
-    /// UI thread only pays for installing the result (<see cref="PreparedFileLoad"/>).
-    /// </summary>
-    /// <remarks>
-    /// Everything after the await runs on the UI thread and in the same order as
-    /// <see cref="LoadFile(string)"/>, so a caller can await this and then carry on exactly as it
-    /// would after the synchronous call. Hosts with no await to spare keep using
-    /// <see cref="LoadFile(string)"/>; the two paths share one body.
-    /// </remarks>
-    public async Task LoadFileAsync(string path)
-    {
-        var prepared = await Task.Run(() => PreparedFileLoad.Prepare(path));
-        LoadFileCore(path, prepared);
-    }
-
     private void LoadFileCore(string path, PreparedFileLoad? prepared)
     {
         _multiCursorManager.Exit();
@@ -2816,18 +2548,6 @@ public partial class VimEditorControl : UserControl, Editor.Controls.Ime.IEditor
         await ShowGitOutputAsync("[Git Log]", () => _gitProvider.GetLogOutput(repoPath));
     }
 
-    /// <summary>現在のバッファの Git 履歴一覧（<c>git log --oneline -- &lt;file&gt;</c>）を返す。
-    /// blame 行のコミットは必ずこの履歴に含まれるので、blame からの操作
-    /// （<see cref="BlameCommitClicked"/> やコンテキストメニュー）で履歴一覧を開き、該当コミットを
-    /// 選択するために使う。ファイル未保存などでパスが無い場合はリポジトリ全体のログにフォールバックする。</summary>
-    public string GetGitLogOutput()
-    {
-        var filePath = _engine.CurrentBuffer.FilePath;
-        if (!string.IsNullOrEmpty(filePath))
-            return _gitProvider.GetFileHistoryOutput(filePath);
-        return _gitProvider.GetLogOutput(Environment.CurrentDirectory);
-    }
-
     private Task RunGitPushAsync()
     {
         var filePath = _engine.CurrentBuffer.FilePath;
@@ -3032,60 +2752,6 @@ public partial class VimEditorControl : UserControl, Editor.Controls.Ime.IEditor
     // realizes these requests by handling the matching events.
 
     /// <summary>
-    /// Requests a horizontal split (a new editor below the current one), as
-    /// with <c>:split</c>. Optionally opens <paramref name="filePath"/> in the
-    /// new window. Raises <see cref="SplitRequested"/> with
-    /// <see cref="SplitRequestedEventArgs.Vertical"/> = <c>false</c>.
-    /// </summary>
-    public void SplitHorizontal(string? filePath = null)
-        => SplitRequested?.Invoke(this, new SplitRequestedEventArgs(vertical: false, filePath));
-
-    /// <summary>
-    /// Requests a vertical split (a new editor beside the current one), as with
-    /// <c>:vsplit</c>. Optionally opens <paramref name="filePath"/> in the new
-    /// window. Raises <see cref="SplitRequested"/> with
-    /// <see cref="SplitRequestedEventArgs.Vertical"/> = <c>true</c>.
-    /// </summary>
-    public void SplitVertical(string? filePath = null)
-        => SplitRequested?.Invoke(this, new SplitRequestedEventArgs(vertical: true, filePath));
-
-    /// <summary>
-    /// Requests a new editor tab, as with <c>:tabnew</c>. Optionally opens
-    /// <paramref name="filePath"/> in it. Raises <see cref="NewTabRequested"/>.
-    /// </summary>
-    public void NewTab(string? filePath = null)
-        => NewTabRequested?.Invoke(this, new NewTabRequestedEventArgs(filePath));
-
-    /// <summary>Activates the next tab, as with <c>gt</c>. Raises <see cref="NextTabRequested"/>.</summary>
-    public void NextTab() => NextTabRequested?.Invoke(this, EventArgs.Empty);
-
-    /// <summary>Activates the previous tab, as with <c>gT</c>. Raises <see cref="PrevTabRequested"/>.</summary>
-    public void PrevTab() => PrevTabRequested?.Invoke(this, EventArgs.Empty);
-
-    /// <summary>
-    /// Requests closing the current tab, as with <c>:tabclose</c>. When
-    /// <paramref name="force"/> is <c>true</c>, unsaved changes are discarded.
-    /// Raises <see cref="CloseTabRequested"/>.
-    /// </summary>
-    public void CloseTab(bool force = false)
-        => CloseTabRequested?.Invoke(this, new CloseTabRequestedEventArgs(force));
-
-    /// <summary>
-    /// Moves window focus in the given direction, as with the <c>Ctrl+W</c>
-    /// window commands. Raises <see cref="WindowNavRequested"/>.
-    /// </summary>
-    public void FocusWindow(WindowNavDir dir)
-        => WindowNavRequested?.Invoke(this, new WindowNavRequestedEventArgs(dir));
-
-    /// <summary>
-    /// Requests closing the current split window, as with <c>Ctrl+W q</c> /
-    /// <c>:close</c>. When <paramref name="force"/> is <c>true</c>, unsaved
-    /// changes are discarded. Raises <see cref="WindowCloseRequested"/>.
-    /// </summary>
-    public void CloseWindow(bool force = false)
-        => WindowCloseRequested?.Invoke(this, new WindowCloseRequestedEventArgs(force));
-
-    /// <summary>
     /// The color theme currently applied to the editor. Defaults to
     /// <see cref="EditorTheme.Dracula"/>. Assign a new value (or call
     /// <see cref="SetTheme(EditorTheme)"/> / <see cref="SetTheme(string)"/>) to change it.
@@ -3264,17 +2930,6 @@ public partial class VimEditorControl : UserControl, Editor.Controls.Ime.IEditor
     }
 
     /// <summary>
-    /// When <c>true</c> (the default), pressing Tab and auto-indent insert spaces;
-    /// when <c>false</c>, a literal tab character is inserted. Maps to the
-    /// <c>expandtab</c> option. Setting this re-renders the editor.
-    /// </summary>
-    public bool ExpandTabs
-    {
-        get => _engine.Options.ExpandTab;
-        set => SetTabWidth(_engine.Options.TabStop, value);
-    }
-
-    /// <summary>
     /// Sets the indentation width and whether Tab inserts spaces in a single call,
     /// then re-renders. Updates the <c>tabstop</c>, <c>shiftwidth</c> and
     /// <c>expandtab</c> options. The width is clamped to a minimum of 1.
@@ -3301,7 +2956,7 @@ public partial class VimEditorControl : UserControl, Editor.Controls.Ime.IEditor
         // longer uses it and every other editor is locked out of writing to it.
         ReleaseSharedStatusBar();
         _sharedStatusBar = bar;
-        StatusBar.Visibility = (bar != null || _minimalChrome) ? Visibility.Collapsed : Visibility.Visible;
+        StatusBar.Visibility = bar != null ? Visibility.Collapsed : Visibility.Visible;
         if (bar != null) { bar.Theme = _theme; bar.SetEditorFontSize(_editorFontSize); }
     }
 
@@ -4986,7 +4641,7 @@ public partial class VimEditorControl : UserControl, Editor.Controls.Ime.IEditor
 
         var events = _engine.PasteText(link, after: key != "P");
         ProcessVimEvents(events);
-        if (events.Any(e => e.Type == VimEventType.TextChanged))
+        if (events.Any(e => e is TextChangedEvent))
             _lspView.OnTextChanged(_engine.CurrentBuffer.Text.GetText());
         UpdateAll();
         return true;
@@ -5045,14 +4700,14 @@ public partial class VimEditorControl : UserControl, Editor.Controls.Ime.IEditor
         // Multi-cursor: apply the same edit at each extra cursor position
         if (_multiCursorManager.IsActive && _multiCursorManager.Count > 0 && !ctrl && !alt)
         {
-            bool isInsertEdit = (_engine.Mode == VimMode.Insert || events.Any(e => e.Type == VimEventType.TextChanged))
+            bool isInsertEdit = (_engine.Mode == VimMode.Insert || events.Any(e => e is TextChangedEvent))
                 && (key.Length == 1 || key == "Back" || key == "Delete" || key == "Return");
             if (isInsertEdit)
                 _multiCursorManager.ApplyKeyToExtraCursors(key);
         }
 
         // LSP: notify text changes
-        if (events.Any(e => e.Type == VimEventType.TextChanged))
+        if (events.Any(e => e is TextChangedEvent))
             _lspView.OnTextChanged(_engine.CurrentBuffer.Text.GetText());
 
         // LSP: update completion popup after each Insert-mode keypress. Plain mode
@@ -5223,7 +4878,7 @@ public partial class VimEditorControl : UserControl, Editor.Controls.Ime.IEditor
             return;
 
         ProcessVimEvents(events);
-        if (events.Any(e => e.Type == VimEventType.TextChanged))
+        if (events.Any(e => e is TextChangedEvent))
             _lspView.OnTextChanged(_engine.CurrentBuffer.Text.GetText());
     }
 
@@ -6505,7 +6160,7 @@ public partial class VimEditorControl : UserControl, Editor.Controls.Ime.IEditor
             // 全文を組み直さず、変わる範囲の行だけを書き換える。複製ビューはキー入力のたびにここへ来る。
             var events = _engine.ApplyExternalEdits(edits);
             ProcessVimEvents(events);
-            if (events.Any(e => e.Type == VimEventType.TextChanged))
+            if (events.Any(e => e is TextChangedEvent))
                 _lspView.OnTextChanged(_engine.CurrentBuffer.Text.GetText());
             return true;
         }
@@ -6799,9 +6454,9 @@ public partial class VimEditorControl : UserControl, Editor.Controls.Ime.IEditor
 
         foreach (var evt in events)
         {
-            switch (evt.Type)
+            switch (evt)
             {
-                case VimEventType.TextChanged:
+                case TextChangedEvent:
                     needFullUpdate = true;
                     UpdateCaretBlameAnnotation();   // 未保存の編集の間は出さない
                     Canvas.ClearYankFlash();        // 光らせた範囲は編集でずれる
@@ -6809,7 +6464,7 @@ public partial class VimEditorControl : UserControl, Editor.Controls.Ime.IEditor
                     InvalidateCodeActionBulb();
                     BufferChanged?.Invoke(this, EventArgs.Empty);
                     break;
-                case VimEventType.CursorMoved when evt is CursorMovedEvent ce:
+                case CursorMovedEvent ce:
                     needCursorUpdate = true;
                     ScheduleCodeActionBulbProbe();
                     ScheduleLinkedEditingPrefetch(ce.Position);
@@ -6837,7 +6492,7 @@ public partial class VimEditorControl : UserControl, Editor.Controls.Ime.IEditor
                         }
                     }
                     break;
-                case VimEventType.ModeChanged when evt is ModeChangedEvent me:
+                case ModeChangedEvent me:
                     if (me.Mode is not (VimMode.Insert or VimMode.Replace))
                     {
                         _imeInsertBuffer.Clear();
@@ -6864,255 +6519,251 @@ public partial class VimEditorControl : UserControl, Editor.Controls.Ime.IEditor
                     // caret even if a transition-specific CursorMoved event is omitted.
                     Canvas.SetCursor(_engine.Cursor);
                     Canvas.SetMode(me.Mode);
-                    ModeChanged?.Invoke(this, new ModeChangedEventArgs(me.Mode));
+                    ModeChanged?.Invoke(this, me);
                     break;
-                case VimEventType.SelectionChanged when evt is SelectionChangedEvent se:
+                case SelectionChangedEvent se:
                     Canvas.SetSelection(se.Selection);
                     SelectionChanged?.Invoke(this, BuildSelectionInfo());
                     break;
-                case VimEventType.StatusMessage when evt is StatusMessageEvent sme:
+                case StatusMessageEvent sme:
                     ShowStatusMessage(sme.Message);
                     break;
-                case VimEventType.CommandLineChanged when evt is CommandLineChangedEvent cle:
+                case CommandLineChangedEvent cle:
                     ActiveStatusBar.UpdateCommandLine(cle.Text, cle.Cursor);
                     // Hide completions when command line is cleared
                     if (string.IsNullOrEmpty(cle.Text))
                         ActiveStatusBar.HideCompletions();
                     break;
-                case VimEventType.CommandCompletionChanged when evt is CommandCompletionChangedEvent cce:
+                case CommandCompletionChangedEvent cce:
                     if (cce.Items.Length > 0)
                         ActiveStatusBar.ShowCompletions(cce.Items, cce.SelectedIndex);
                     else
                         ActiveStatusBar.HideCompletions();
                     break;
-                case VimEventType.SubstitutePreviewChanged when evt is SubstitutePreviewChangedEvent spe:
+                case SubstitutePreviewChangedEvent spe:
                     Canvas.SetSubstitutePreview(spe.PreviewLines);
                     break;
-                case VimEventType.SaveRequested when evt is SaveRequestedEvent sre:
+                case SaveRequestedEvent sre:
                 {
                     var saveBuf = _engine.CurrentBuffer;
                     SaveRequested?.Invoke(this, new SaveRequestedEventArgs(
                         sre.FilePath, saveBuf.IsVirtual, saveBuf.DocumentId));
                     break;
                 }
-                case VimEventType.QuitRequested when evt is QuitRequestedEvent qre:
-                    QuitRequested?.Invoke(this, new QuitRequestedEventArgs(qre.Force, qre.AfterWrite));
+                case QuitRequestedEvent qre:
+                    QuitRequested?.Invoke(this, qre);
                     break;
-                case VimEventType.OpenFileRequested when evt is OpenFileRequestedEvent ofre:
+                case OpenFileRequestedEvent ofre:
                     OpenFileRequested?.Invoke(this, new OpenFileRequestedEventArgs(ofre.FilePath));
                     break;
-                case VimEventType.OpenUrlRequested when evt is OpenUrlRequestedEvent oure:
+                case OpenUrlRequestedEvent oure:
                     OpenLink(oure.Url);
                     break;
-                case VimEventType.MkSessionRequested when evt is MkSessionRequestedEvent mksre:
+                case MkSessionRequestedEvent mksre:
                     MkSessionRequested?.Invoke(this, mksre.FilePath);
                     break;
-                case VimEventType.SourceRequested when evt is SourceRequestedEvent sre:
+                case SourceRequestedEvent sre:
                     SourceRequested?.Invoke(this, sre.FilePath);
                     break;
-                case VimEventType.TerminalRequested when evt is TerminalRequestedEvent tre:
+                case TerminalRequestedEvent tre:
                     TerminalRequested?.Invoke(this, tre.ShellCmd);
                     break;
-                case VimEventType.TerminalCommandRequested when evt is TerminalCommandRequestedEvent tce:
+                case TerminalCommandRequestedEvent tce:
                     TerminalCommandRequested?.Invoke(this, tce);
                     break;
-                case VimEventType.MarkdownPreviewRequested:
+                case MarkdownPreviewRequestedEvent:
                     MarkdownPreviewRequested?.Invoke(this, EventArgs.Empty);
                     break;
-                case VimEventType.ReloadFileRequested:
+                case ReloadFileRequestedEvent:
                     ReloadCurrentFile();
                     break;
-                case VimEventType.NewTabRequested when evt is NewTabRequestedEvent ntre:
-                    NewTabRequested?.Invoke(this, new NewTabRequestedEventArgs(ntre.FilePath));
+                case NewTabRequestedEvent ntre:
+                    NewTabRequested?.Invoke(this, ntre);
                     break;
-                case VimEventType.SplitRequested when evt is SplitRequestedEvent stre:
-                    SplitRequested?.Invoke(this, new SplitRequestedEventArgs(stre.Vertical, stre.FilePath));
+                case SplitRequestedEvent stre:
+                    SplitRequested?.Invoke(this, stre);
                     break;
-                case VimEventType.WindowNavRequested when evt is WindowNavRequestedEvent wnre:
-                    WindowNavRequested?.Invoke(this, new WindowNavRequestedEventArgs(wnre.Dir));
+                case WindowNavRequestedEvent wnre:
+                    WindowNavRequested?.Invoke(this, wnre);
                     break;
-                case VimEventType.WindowCloseRequested when evt is WindowCloseRequestedEvent wcre:
-                    WindowCloseRequested?.Invoke(this, new WindowCloseRequestedEventArgs(wcre.Force, wcre.AfterWrite));
+                case WindowCloseRequestedEvent wcre:
+                    WindowCloseRequested?.Invoke(this, wcre);
                     break;
-                case VimEventType.NextTabRequested:
+                case NextTabRequestedEvent:
                     NextTabRequested?.Invoke(this, EventArgs.Empty);
                     break;
-                case VimEventType.PrevTabRequested:
+                case PrevTabRequestedEvent:
                     PrevTabRequested?.Invoke(this, EventArgs.Empty);
                     break;
-                case VimEventType.CloseTabRequested when evt is CloseTabRequestedEvent ctre:
-                    CloseTabRequested?.Invoke(this, new CloseTabRequestedEventArgs(ctre.Force));
+                case CloseTabRequestedEvent ctre:
+                    CloseTabRequested?.Invoke(this, ctre);
                     break;
-                case VimEventType.ViewportAlignRequested when evt is ViewportAlignRequestedEvent vare:
+                case ViewportAlignRequestedEvent vare:
                     AlignViewport(vare.Align);
                     break;
-                case VimEventType.ScrollLinesRequested when evt is ScrollLinesRequestedEvent slre:
+                case ScrollLinesRequestedEvent slre:
                     ScrollLines(slre.Lines);
                     break;
-                case VimEventType.SearchResultChanged when evt is SearchResultChangedEvent srce:
+                case SearchResultChangedEvent srce:
                     UpdateSearchHighlights(srce.Pattern);
                     break;
-                case VimEventType.GoToDefinitionRequested:
+                case GoToDefinitionRequestedEvent:
                     _ = HandleGoToDefinitionAsync();
                     break;
-                case VimEventType.GoToImplementationRequested:
+                case GoToImplementationRequestedEvent:
                     _ = HandleGoToLocationsAsync(
                         (line, character) => _lspView.RequestImplementationAsync(line, character),
                         () => _lspView.ServerSupportsImplementation || _lspView.Host.Implementation is not null, "implementation");
                     break;
-                case VimEventType.GoToTypeDefinitionRequested:
+                case GoToTypeDefinitionRequestedEvent:
                     _ = HandleGoToLocationsAsync(
                         (line, character) => _lspView.RequestTypeDefinitionAsync(line, character),
                         () => _lspView.ServerSupportsTypeDefinition || _lspView.Host.TypeDefinition is not null, "type definition");
                     break;
-                case VimEventType.GoToDeclarationRequested:
+                case GoToDeclarationRequestedEvent:
                     _ = HandleGoToLocationsAsync(
                         (line, character) => _lspView.RequestDeclarationAsync(line, character),
                         () => _lspView.ServerSupportsDeclaration || _lspView.Host.Declaration is not null, "declaration");
                     break;
-                case VimEventType.FindReferencesRequested:
+                case FindReferencesRequestedEvent:
                     _ = HandleFindReferencesAsync();
                     break;
-                case VimEventType.WorkspaceDiagnosticsRequested:
+                case WorkspaceDiagnosticsRequestedEvent:
                     _ = HandleWorkspaceDiagnosticsAsync();
                     break;
-                case VimEventType.CallHierarchyRequested:
+                case CallHierarchyRequestedEvent:
                     _ = HandleCallHierarchyAsync();
                     break;
-                case VimEventType.TypeHierarchyRequested:
+                case TypeHierarchyRequestedEvent:
                     _ = HandleTypeHierarchyAsync();
                     break;
-                case VimEventType.LspRenameRequested when evt is LspRenameRequestedEvent rre:
+                case LspRenameRequestedEvent rre:
                     _ = HandleRenameAsync(rre.NewName);
                     break;
-                case VimEventType.CodeActionRequested:
+                case CodeActionRequestedEvent:
                     _ = HandleCodeActionAsync();
                     break;
-                case VimEventType.QuickFixRequested:
+                case QuickFixRequestedEvent:
                     _ = HandleQuickFixAsync();
                     break;
-                case VimEventType.FixAllRequested:
+                case FixAllRequestedEvent:
                     _ = HandleFixAllAsync();
                     break;
-                case VimEventType.LspHoverRequested:
+                case LspHoverRequestedEvent:
                     _ = ShowLspHoverAsync();
                     break;
-                case VimEventType.FormatDocumentRequested when evt is FormatDocumentRequestedEvent fde:
+                case FormatDocumentRequestedEvent fde:
                     _ = HandleFormatDocumentAsync(
                         fde is { StartLine: { } fs, EndLine: { } fe } ? (fs, fe) : null);
                     break;
-                case VimEventType.QuickfixOpenRequested:
+                case QuickfixOpenRequestedEvent:
                     QuickfixOpenRequested?.Invoke(this, EventArgs.Empty);
                     break;
-                case VimEventType.QuickfixCloseRequested:
+                case QuickfixCloseRequestedEvent:
                     QuickfixCloseRequested?.Invoke(this, EventArgs.Empty);
                     break;
-                case VimEventType.QuickfixNextRequested when evt is QuickfixNextEvent qne:
+                case QuickfixNextEvent qne:
                     NavigateHostQuickfix(qne.Count);
                     QuickfixNextRequested?.Invoke(this, qne.Count);
                     break;
-                case VimEventType.QuickfixPrevRequested when evt is QuickfixPrevEvent qpe:
+                case QuickfixPrevEvent qpe:
                     NavigateHostQuickfix(-qpe.Count);
                     QuickfixPrevRequested?.Invoke(this, qpe.Count);
                     break;
-                case VimEventType.QuickfixGotoRequested when evt is QuickfixGotoEvent qge:
+                case QuickfixGotoEvent qge:
                     GotoHostQuickfix(qge.Index);
                     QuickfixGotoRequested?.Invoke(this, qge.Index);
                     break;
                 // location list：ホストが持つならホストへ、持たないならこの窓（今のファイル）で持つ
-                case VimEventType.LocationListOpenRequested:
+                case LocationListOpenRequestedEvent:
                     if (HostHandlesLocationList) LocationListOpenRequested?.Invoke(this, EventArgs.Empty);
                     else OpenLocationList();
                     break;
-                case VimEventType.LocationListCloseRequested:
+                case LocationListCloseRequestedEvent:
                     if (HostHandlesLocationList) LocationListCloseRequested?.Invoke(this, EventArgs.Empty);
                     else ActiveStatusBar.HideMessage();
                     break;
-                case VimEventType.LocationListNextRequested when evt is LocationListNextEvent lne:
+                case LocationListNextEvent lne:
                     if (HostHandlesLocationList) LocationListNextRequested?.Invoke(this, lne.Count);
                     else StepLocation(lne.Count);
                     break;
-                case VimEventType.LocationListPrevRequested when evt is LocationListPrevEvent lpe:
+                case LocationListPrevEvent lpe:
                     if (HostHandlesLocationList) LocationListPrevRequested?.Invoke(this, lpe.Count);
                     else StepLocation(-lpe.Count);
                     break;
-                case VimEventType.LocationListGotoRequested when evt is LocationListGotoEvent lge:
+                case LocationListGotoEvent lge:
                     if (HostHandlesLocationList) LocationListGotoRequested?.Invoke(this, lge.Index);
                     else GotoLocation(lge.Index);
                     break;
-                case VimEventType.GrepRequested when evt is GrepRequestedEvent gre:
-                    GrepRequested?.Invoke(this, new GrepRequestedEventArgs(gre.Pattern, gre.FileGlob, gre.IgnoreCase));
+                case GrepRequestedEvent gre:
+                    GrepRequested?.Invoke(this, gre);
                     break;
-                case VimEventType.ProjectReplaceRequested when evt is ProjectReplaceRequestedEvent pre:
-                    ProjectReplaceRequested?.Invoke(this,
-                        new ProjectReplaceRequestedEventArgs(pre.Pattern, pre.Replacement, pre.FileGlob, pre.IgnoreCase));
+                case ProjectReplaceRequestedEvent pre:
+                    ProjectReplaceRequested?.Invoke(this, pre);
                     break;
-                case VimEventType.QuickfixReplaceRequested when evt is QuickfixReplaceRequestedEvent qre:
+                case QuickfixReplaceRequestedEvent qre:
                     QuickfixReplaceRequested?.Invoke(this, qre.Replacement);
                     break;
-                case VimEventType.GitBlameRequested:
+                case GitBlameRequestedEvent:
                     ToggleBlame();
                     break;
-                case VimEventType.GitStatusRequested:
+                case GitStatusRequestedEvent:
                     _ = ShowGitStatusAsync();
                     break;
-                case VimEventType.GitDiffRequested:
+                case GitDiffRequestedEvent:
                     _ = ShowGitDiffAsync();
                     break;
-                case VimEventType.GitLogRequested:
+                case GitLogRequestedEvent:
                     _ = ShowGitLogAsync();
                     break;
-                case VimEventType.GitPushRequested:
+                case GitPushRequestedEvent:
                     _ = RunGitPushAsync();
                     break;
-                case VimEventType.GitPullRequested:
+                case GitPullRequestedEvent:
                     _ = RunGitPullAsync();
                     break;
-                case VimEventType.GitCommitRequested:
+                case GitCommitRequestedEvent:
                     ShowGitCommit();
                     break;
-                case VimEventType.HunkNavigateRequested when evt is HunkNavigateRequestedEvent hnr:
+                case HunkNavigateRequestedEvent hnr:
                     NavigateHunk(hnr.Forward);
                     break;
-                case VimEventType.HunkStageRequested when evt is HunkStageRequestedEvent hsr:
+                case HunkStageRequestedEvent hsr:
                     _ = StageCurrentHunkAsync(hsr.Stage);
                     break;
-                case VimEventType.SymbolsRequested when evt is SymbolsRequestedEvent sre:
-                    _ = HandleWorkspaceSymbolsAsync(sre.Query);
+                case SymbolsRequestedEvent sre:
+                    _ = sre.Query is { } query ? HandleWorkspaceSymbolsAsync(query) : HandleDocumentSymbolsAsync();
                     break;
-                case VimEventType.SymbolsRequested:
-                    _ = HandleDocumentSymbolsAsync();
-                    break;
-                case VimEventType.FoldsChanged:
+                case FoldsChangedEvent:
                     needFullUpdate = true;
                     break;
-                case VimEventType.WindowCommandRequested when evt is WindowCommandRequestedEvent wcmd:
+                case WindowCommandRequestedEvent wcmd:
                     WindowCommandRequested?.Invoke(this, wcmd);
                     break;
-                case VimEventType.ListCommandRequested when evt is ListCommandRequestedEvent lcmd:
+                case ListCommandRequestedEvent lcmd:
                     if (lcmd.LocationList) HandleLocationListCommand(lcmd);
                     else ListCommandRequested?.Invoke(this, lcmd);
                     break;
-                case VimEventType.ShellCommandRequested when evt is ShellCommandRequestedEvent shell:
+                case ShellCommandRequestedEvent shell:
                     RunShellCommand(shell.Request);
                     break;
-                case VimEventType.HighlightChanged:
+                case HighlightChangedEvent:
                     ReapplyHighlights();
                     needFullUpdate = true;
                     break;
-                case VimEventType.FileTypeRequested when evt is FileTypeRequestedEvent ft:
+                case FileTypeRequestedEvent ft:
                     ApplyFileType(ft.FileType);
                     break;
-                case VimEventType.CommandWindowRequested when evt is CommandWindowRequestedEvent cw:
+                case CommandWindowRequestedEvent cw:
                     OpenCommandWindow(cw);
                     break;
-                case VimEventType.Yanked when evt is YankedEvent yanked && _engine.Options.YankHighlight:
+                case YankedEvent yanked when _engine.Options.YankHighlight:
                     Canvas.FlashYank(yanked.Start, yanked.End, yanked.Linewise);
                     break;
-                case VimEventType.JumpLabelsRequested when evt is JumpLabelsRequestedEvent jump:
+                case JumpLabelsRequestedEvent jump:
                     StartJumpLabels(jump.Kind);
                     break;
-                case VimEventType.OptionsChanged:
+                case OptionsChangedEvent:
                     ApplyFoldMethod();
                     ApplyInlayHintsOption();
                     ApplySemanticTokensOption();
@@ -7158,7 +6809,7 @@ public partial class VimEditorControl : UserControl, Editor.Controls.Ime.IEditor
             Canvas.SetCursor(_engine.Cursor);
             Canvas.SetMode(_engine.Mode);
             RefreshLinkedEditingRanges();
-            Canvas.ShowLineNumbers(!_minimalChrome && (_engine.Options.Number || _engine.Options.RelativeNumber));
+            Canvas.ShowLineNumbers((_engine.Options.Number || _engine.Options.RelativeNumber));
             Canvas.ShowRelativeLineNumbers(_engine.Options.RelativeNumber);
             Canvas.SetScrollOff(_engine.Options.ScrollOff);
             Canvas.SetList(_engine.Options.List, _engine.Options.ListChars);
@@ -7170,8 +6821,8 @@ public partial class VimEditorControl : UserControl, Editor.Controls.Ime.IEditor
             Canvas.SetRainbowBrackets(
                 _engine.Options.RainbowBrackets && _engine.Options.Syntax && _engine.Syntax.LanguageName is not (null or "Text"),
                 BracketGuideSyntaxForCurrentLanguage());
-            Canvas.SetScrollbar(!_minimalChrome && _engine.Options.Scrollbar);
-            Canvas.SetMinimap(!_minimalChrome && _engine.Options.Minimap);
+            Canvas.SetScrollbar(_engine.Options.Scrollbar);
+            Canvas.SetMinimap(_engine.Options.Minimap);
             Canvas.SetFoldColumn(_engine.Options.FoldColumn);
             Canvas.SetColorPreview(_engine.Options.ColorPreview);
             Canvas.SetSaveDiff(Editor.Core.Editing.SaveDiff.Compute(buf.Text.SavedLines, lines));

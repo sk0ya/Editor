@@ -31,7 +31,7 @@ public class FoldRevealTests
 
         Assert.True(IsOpen(engine));
         Assert.Equal(4, engine.Cursor.Line);
-        Assert.Contains(events, e => e.Type == VimEventType.FoldsChanged);
+        Assert.Contains(events, e => e is FoldsChangedEvent);
     }
 
     [Fact]

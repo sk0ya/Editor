@@ -135,7 +135,7 @@ public sealed class SearchOps(
             : match.Line > origin.Line || (match.Line == origin.Line && match.Column >= origin.Column);
         if (wrapped)
             emitStatus(events, forward ? "search hit BOTTOM, continuing at TOP" : "search hit TOP, continuing at BOTTOM");
-        events.Add(VimEvent.SearchChanged(Pattern, SearchMatcher.FindAll(buf, regex).Count));
+        events.Add(new SearchResultChangedEvent(Pattern, SearchMatcher.FindAll(buf, regex).Count));
     }
 
     public void DoIncrSearch(string cmdLine, bool forward, List<VimEvent> events)
@@ -147,12 +147,12 @@ public sealed class SearchOps(
         if (regex == null)
         {
             moveCursor(PreSearchCursor, events);
-            events.Add(VimEvent.SearchChanged("", 0));
+            events.Add(new SearchResultChangedEvent("", 0));
             return;
         }
         var found = SearchMatcher.FindNext(buf, regex, PreSearchCursor, forward, true);
         moveCursor(found is { } m ? new CursorPosition(m.Line, m.Column) : PreSearchCursor, events);
-        events.Add(VimEvent.SearchChanged(pattern, SearchMatcher.FindAll(buf, regex).Count));
+        events.Add(new SearchResultChangedEvent(pattern, SearchMatcher.FindAll(buf, regex).Count));
     }
 
     public (CursorPosition Start, CursorPosition End)? FindGnMatch(CursorPosition cursor, bool forward)

@@ -27,7 +27,7 @@ public class LspCommands(ILspServerAdmin? lspServerAdmin, FormatterRegistry form
         if (cmd is "Format" or "format")
         {
             result = new ExResult(true, null,
-                VimEvent.FormatDocumentRequested(formatRange?.Start, formatRange?.End));
+                new FormatDocumentRequestedEvent(formatRange?.Start, formatRange?.End));
             return true;
         }
 
@@ -37,7 +37,7 @@ public class LspCommands(ILspServerAdmin? lspServerAdmin, FormatterRegistry form
         {
             var newName = cmd.Length > 7 ? cmd[7..].Trim() : null;
             if (string.IsNullOrEmpty(newName)) newName = null;
-            result = new ExResult(true, null, VimEvent.LspRenameRequested(newName));
+            result = new ExResult(true, null, new LspRenameRequestedEvent(newName));
             return true;
         }
 
@@ -49,20 +49,20 @@ public class LspCommands(ILspServerAdmin? lspServerAdmin, FormatterRegistry form
         // bare letter isn't text input); see the guard in VimEditorControl.OnPreviewKeyDown.
         if (cmd.Equals("QuickFix", StringComparison.OrdinalIgnoreCase))
         {
-            result = new ExResult(true, null, VimEvent.QuickFixRequested());
+            result = new ExResult(true, null, new QuickFixRequestedEvent());
             return true;
         }
         if (cmd.Equals("CodeAction", StringComparison.OrdinalIgnoreCase) ||
             cmd.Equals("CodeActions", StringComparison.OrdinalIgnoreCase))
         {
-            result = new ExResult(true, null, VimEvent.CodeActionRequested());
+            result = new ExResult(true, null, new CodeActionRequestedEvent());
             return true;
         }
 
         // :FixAll — request source.fixAll for the entire current document.
         if (cmd.Equals("FixAll", StringComparison.OrdinalIgnoreCase))
         {
-            result = new ExResult(true, null, VimEvent.FixAllRequested());
+            result = new ExResult(true, null, new FixAllRequestedEvent());
             return true;
         }
 
@@ -75,21 +75,21 @@ public class LspCommands(ILspServerAdmin? lspServerAdmin, FormatterRegistry form
             var spaceIdx = cmd.IndexOf(' ');
             var query = spaceIdx >= 0 ? cmd[(spaceIdx + 1)..].Trim() : null;
             if (string.IsNullOrEmpty(query)) query = null;
-            result = new ExResult(true, null, VimEvent.SymbolsRequested(query));
+            result = new ExResult(true, null, new SymbolsRequestedEvent(query));
             return true;
         }
 
         // :CallHierarchy — LSP call hierarchy for symbol under cursor
         if (cmd.Equals("CallHierarchy", StringComparison.OrdinalIgnoreCase))
         {
-            result = new ExResult(true, null, VimEvent.CallHierarchyRequested());
+            result = new ExResult(true, null, new CallHierarchyRequestedEvent());
             return true;
         }
 
         // :TypeHierarchy — LSP type hierarchy for symbol under cursor
         if (cmd.Equals("TypeHierarchy", StringComparison.OrdinalIgnoreCase))
         {
-            result = new ExResult(true, null, VimEvent.TypeHierarchyRequested());
+            result = new ExResult(true, null, new TypeHierarchyRequestedEvent());
             return true;
         }
 
@@ -97,7 +97,7 @@ public class LspCommands(ILspServerAdmin? lspServerAdmin, FormatterRegistry form
         if (cmd.Equals("diagnostics", StringComparison.OrdinalIgnoreCase) ||
             cmd.Equals("diag", StringComparison.OrdinalIgnoreCase))
         {
-            result = new ExResult(true, null, VimEvent.WorkspaceDiagnosticsRequested());
+            result = new ExResult(true, null, new WorkspaceDiagnosticsRequestedEvent());
             return true;
         }
 

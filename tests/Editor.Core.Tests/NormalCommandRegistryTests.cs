@@ -15,7 +15,7 @@ public class NormalCommandRegistryTests
         var commands = new NormalCommandRegistry();
         commands.Register(
             new("test.x", ["x"]),
-            _ => [VimEvent.StatusMessage("custom x")]);
+            _ => [new StatusMessageEvent("custom x")]);
         var engine = CreateEngine("abc", commands);
 
         var events = engine.ProcessKey("x");
@@ -29,10 +29,10 @@ public class NormalCommandRegistryTests
     {
         var commands = new NormalCommandRegistry();
         commands.Register(new("test.x", ["x"]),
-            _ => [VimEvent.StatusMessage("first")]);
+            _ => [new StatusMessageEvent("first")]);
         var replacement = commands.Register(
             new("test.x", ["x"]),
-            _ => [VimEvent.StatusMessage("second")],
+            _ => [new StatusMessageEvent("second")],
             RegistrationPolicy.Replace);
         var engine = CreateEngine("abc", commands);
 
@@ -48,9 +48,9 @@ public class NormalCommandRegistryTests
     {
         var commands = new NormalCommandRegistry();
         commands.Register(new("test.first", ["x"]),
-            _ => [VimEvent.StatusMessage("first")]);
+            _ => [new StatusMessageEvent("first")]);
         commands.Register(new("test.second", ["x"]),
-            _ => [VimEvent.StatusMessage("second")]);
+            _ => [new StatusMessageEvent("second")]);
         var engine = CreateEngine("abc", commands);
 
         Assert.Equal("second",
@@ -75,7 +75,7 @@ public class NormalCommandRegistryTests
     {
         var commands = new NormalCommandRegistry();
         commands.Register(new("test.w", ["w"]),
-            _ => [VimEvent.StatusMessage("custom w")]);
+            _ => [new StatusMessageEvent("custom w")]);
         var engine = CreateEngine("one two", commands);
 
         engine.ProcessKey("d");
@@ -102,8 +102,8 @@ public class NormalCommandRegistryTests
         var events = engine.ProcessKey("w");
         engine.ProcessKey("u");
 
-        Assert.Equal(new[] { VimEventType.TextChanged, VimEventType.CursorMoved },
-            events.Select(e => e.Type));
+        Assert.Equal(new[] { typeof(TextChangedEvent), typeof(CursorMovedEvent) },
+            events.Select(e => e.GetType()));
         Assert.Equal("original", engine.CurrentBuffer.Text.GetText());
     }
 
@@ -114,7 +114,7 @@ public class NormalCommandRegistryTests
         NormalCommandHandler handler = command =>
         {
             command.Edit(edit => edit.Buffer.ReplaceLine(0, command.Buffer.GetLine(0).ToUpperInvariant()));
-            return [VimEvent.StatusMessage("done")];
+            return [new StatusMessageEvent("done")];
         };
 
         var events = handler(context);
@@ -140,7 +140,7 @@ public class NormalCommandRegistryTests
             new CommandDefinition("test.zx", "zx", CommandDefinitionKind.Action));
         var commands = new NormalCommandRegistry();
         commands.Register(new("test.zx", ["zx"]),
-            _ => [VimEvent.StatusMessage("dynamic")]);
+            _ => [new StatusMessageEvent("dynamic")]);
         var engine = new VimEngine(
             new VimConfig(),
             normalCommands: commands,

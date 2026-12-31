@@ -59,11 +59,11 @@ public class BufferWindowCommands(BufferManager bufferManager, Func<IEditorWorkb
             case "badd" or "bad":
                 result = arg.Length == 0
                     ? new ExResult(false, "E471: Argument required")
-                    : new ExResult(true, null, VimEvent.OpenFileRequested(arg));
+                    : new ExResult(true, null, new OpenFileRequestedEvent(arg));
                 return true;
 
             case "only" or "on":
-                result = new ExResult(true, null, VimEvent.WindowCommandRequested(WindowCommandKind.Only));
+                result = new ExResult(true, null, new WindowCommandRequestedEvent(WindowCommandKind.Only));
                 return true;
 
             case "wincmd" or "winc":
@@ -167,7 +167,7 @@ public class BufferWindowCommands(BufferManager bufferManager, Func<IEditorWorkb
         if (index < 0) return new ExResult(false, $"E86: Buffer {number} does not exist");
         bufferManager.GoTo(index);
         var path = bufferManager.Current.FilePath;
-        return new ExResult(true, null, path != null ? VimEvent.OpenFileRequested(path) : null);
+        return new ExResult(true, null, path != null ? new OpenFileRequestedEvent(path) : null);
     }
 
     private ExResult ActivateIndex(int index)
@@ -238,7 +238,7 @@ public class BufferWindowCommands(BufferManager bufferManager, Func<IEditorWorkb
         }
         var path = bufferManager.Current.FilePath;
         return new ExResult(true, targets.Count > 1 ? $"{targets.Count} buffers deleted" : null,
-            path != null ? VimEvent.OpenFileRequested(path) : null);
+            path != null ? new OpenFileRequestedEvent(path) : null);
     }
 
     // ── 窓 ──
@@ -251,31 +251,31 @@ public class BufferWindowCommands(BufferManager bufferManager, Func<IEditorWorkb
         int n = int.TryParse(rest, out var c) ? c : count;
         VimEvent? evt = key switch
         {
-            "h" => VimEvent.WindowNavRequested(WindowNavDir.Left),
-            "j" => VimEvent.WindowNavRequested(WindowNavDir.Down),
-            "k" => VimEvent.WindowNavRequested(WindowNavDir.Up),
-            "l" => VimEvent.WindowNavRequested(WindowNavDir.Right),
-            "w" => VimEvent.WindowNavRequested(WindowNavDir.Next),
-            "W" => VimEvent.WindowNavRequested(WindowNavDir.Prev),
-            "p" => VimEvent.WindowCommandRequested(WindowCommandKind.PreviousWindow),
-            "t" => VimEvent.WindowCommandRequested(WindowCommandKind.TopWindow),
-            "b" => VimEvent.WindowCommandRequested(WindowCommandKind.BottomWindow),
-            "s" or "S" => VimEvent.SplitRequested(false),
-            "v" => VimEvent.SplitRequested(true),
-            "n" => VimEvent.SplitRequested(false, null),
-            "c" => VimEvent.WindowCommandRequested(WindowCommandKind.Close),
-            "q" => VimEvent.WindowCloseRequested(false),
-            "o" => VimEvent.WindowCommandRequested(WindowCommandKind.Only),
-            "x" => VimEvent.WindowCommandRequested(WindowCommandKind.Exchange, n),
-            "r" or "R" => VimEvent.WindowCommandRequested(WindowCommandKind.Rotate, key == "R" ? -1 : 1),
-            "T" => VimEvent.WindowCommandRequested(WindowCommandKind.MoveToNewTab),
-            "=" => VimEvent.WindowCommandRequested(WindowCommandKind.Equalize),
-            "+" => VimEvent.WindowCommandRequested(WindowCommandKind.IncreaseHeight, Math.Max(1, n)),
-            "-" => VimEvent.WindowCommandRequested(WindowCommandKind.DecreaseHeight, Math.Max(1, n)),
-            ">" => VimEvent.WindowCommandRequested(WindowCommandKind.IncreaseWidth, Math.Max(1, n)),
-            "<" => VimEvent.WindowCommandRequested(WindowCommandKind.DecreaseWidth, Math.Max(1, n)),
-            "_" => VimEvent.WindowCommandRequested(WindowCommandKind.SetHeight, n),
-            "|" => VimEvent.WindowCommandRequested(WindowCommandKind.SetWidth, n),
+            "h" => new WindowNavRequestedEvent(WindowNavDir.Left),
+            "j" => new WindowNavRequestedEvent(WindowNavDir.Down),
+            "k" => new WindowNavRequestedEvent(WindowNavDir.Up),
+            "l" => new WindowNavRequestedEvent(WindowNavDir.Right),
+            "w" => new WindowNavRequestedEvent(WindowNavDir.Next),
+            "W" => new WindowNavRequestedEvent(WindowNavDir.Prev),
+            "p" => new WindowCommandRequestedEvent(WindowCommandKind.PreviousWindow),
+            "t" => new WindowCommandRequestedEvent(WindowCommandKind.TopWindow),
+            "b" => new WindowCommandRequestedEvent(WindowCommandKind.BottomWindow),
+            "s" or "S" => new SplitRequestedEvent(false),
+            "v" => new SplitRequestedEvent(true),
+            "n" => new SplitRequestedEvent(false, null),
+            "c" => new WindowCommandRequestedEvent(WindowCommandKind.Close),
+            "q" => new WindowCloseRequestedEvent(false),
+            "o" => new WindowCommandRequestedEvent(WindowCommandKind.Only),
+            "x" => new WindowCommandRequestedEvent(WindowCommandKind.Exchange, n),
+            "r" or "R" => new WindowCommandRequestedEvent(WindowCommandKind.Rotate, key == "R" ? -1 : 1),
+            "T" => new WindowCommandRequestedEvent(WindowCommandKind.MoveToNewTab),
+            "=" => new WindowCommandRequestedEvent(WindowCommandKind.Equalize),
+            "+" => new WindowCommandRequestedEvent(WindowCommandKind.IncreaseHeight, Math.Max(1, n)),
+            "-" => new WindowCommandRequestedEvent(WindowCommandKind.DecreaseHeight, Math.Max(1, n)),
+            ">" => new WindowCommandRequestedEvent(WindowCommandKind.IncreaseWidth, Math.Max(1, n)),
+            "<" => new WindowCommandRequestedEvent(WindowCommandKind.DecreaseWidth, Math.Max(1, n)),
+            "_" => new WindowCommandRequestedEvent(WindowCommandKind.SetHeight, n),
+            "|" => new WindowCommandRequestedEvent(WindowCommandKind.SetWidth, n),
             _ => null,
         };
         return evt == null ? new ExResult(false, $"E: :wincmd {key} は使えません") : new ExResult(true, null, evt);
@@ -284,7 +284,7 @@ public class BufferWindowCommands(BufferManager bufferManager, Func<IEditorWorkb
     private static ExResult Resize(string arg, bool vertical)
     {
         if (arg.Length == 0)
-            return new ExResult(true, null, VimEvent.WindowCommandRequested(
+            return new ExResult(true, null, new WindowCommandRequestedEvent(
                 vertical ? WindowCommandKind.SetWidth : WindowCommandKind.SetHeight, 0));   // 0 = 最大
         var m = Regex.Match(arg, @"^([+-]?)(\d+)$");
         if (!m.Success) return new ExResult(false, $"E475: Invalid argument: {arg}");
@@ -295,6 +295,6 @@ public class BufferWindowCommands(BufferManager bufferManager, Func<IEditorWorkb
             "-" => vertical ? WindowCommandKind.DecreaseWidth : WindowCommandKind.DecreaseHeight,
             _ => vertical ? WindowCommandKind.SetWidth : WindowCommandKind.SetHeight,
         };
-        return new ExResult(true, null, VimEvent.WindowCommandRequested(kind, n));
+        return new ExResult(true, null, new WindowCommandRequestedEvent(kind, n));
     }
 }

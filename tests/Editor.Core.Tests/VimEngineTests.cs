@@ -74,7 +74,7 @@ public class VimEngineTests
         var engine = CreateEngine("hello");
         var events = engine.ProcessKey("i");
         Assert.Equal(VimMode.Insert, engine.Mode);
-        Assert.Contains(events, e => e.Type == VimEventType.ModeChanged);
+        Assert.Contains(events, e => e is ModeChangedEvent);
     }
 
     [Fact]
@@ -89,7 +89,7 @@ public class VimEngineTests
         Assert.Equal("heXllo", engine.CurrentBuffer.Text.GetText());
         Assert.Equal(VimMode.Insert, engine.Mode);
         Assert.Contains(events, e => e is CursorMovedEvent { Position.Column: 2 });
-        Assert.Contains(events, e => e.Type == VimEventType.ModeChanged);
+        Assert.Contains(events, e => e is ModeChangedEvent);
     }
 
     [Fact]
@@ -104,7 +104,7 @@ public class VimEngineTests
         Assert.Equal("helloX", engine.CurrentBuffer.Text.GetText());
         Assert.Equal(VimMode.Insert, engine.Mode);
         Assert.Contains(events, e => e is CursorMovedEvent { Position.Column: 5 });
-        Assert.Contains(events, e => e.Type == VimEventType.ModeChanged);
+        Assert.Contains(events, e => e is ModeChangedEvent);
     }
 
     [Fact]
@@ -118,7 +118,7 @@ public class VimEngineTests
 
         Assert.Equal(VimMode.Normal, engine.Mode);
         Assert.Equal(new CursorPosition(0, 4), engine.Cursor);
-        Assert.Contains(events, e => e.Type == VimEventType.ModeChanged);
+        Assert.Contains(events, e => e is ModeChangedEvent);
         Assert.Contains(events, e => e is CursorMovedEvent { Position.Column: 4 });
     }
 
@@ -313,7 +313,7 @@ public class VimEngineTests
         var events = engine.SetVimEnabled(false);
         Assert.False(engine.VimEnabled);
         Assert.Equal(VimMode.Insert, engine.Mode);
-        Assert.Contains(events, e => e.Type == VimEventType.ModeChanged);
+        Assert.Contains(events, e => e is ModeChangedEvent);
     }
 
     [Fact]
@@ -361,7 +361,7 @@ public class VimEngineTests
         Assert.Equal(VimMode.Command, engine.Mode);
         var events = engine.SetVimEnabled(false);
         Assert.Equal("", engine.CommandLine);
-        Assert.Contains(events, e => e.Type == VimEventType.CommandLineChanged);
+        Assert.Contains(events, e => e is CommandLineChangedEvent);
     }
 
     [Fact]
@@ -620,7 +620,7 @@ public class VimEngineTests
         Assert.Equal(VimMode.Visual, engine.Mode);
         Assert.Equal(new CursorPosition(0, 3), engine.Cursor);
         Assert.Equal(selection, engine.Selection);
-        Assert.Contains(events, e => e.Type == VimEventType.ModeChanged);
+        Assert.Contains(events, e => e is ModeChangedEvent);
         Assert.Contains(events, e => e is SelectionChangedEvent { Selection: not null });
     }
 
@@ -848,7 +848,7 @@ public class VimEngineTests
         Assert.Equal("aX\nYb", engine.CurrentBuffer.Text.GetText());
         Assert.Equal(2, engine.CurrentBuffer.Text.LineCount);
         Assert.All(engine.CurrentBuffer.Text.Snapshot(), line => Assert.DoesNotContain('\n', line));
-        Assert.Contains(events, e => e.Type == VimEventType.TextChanged);
+        Assert.Contains(events, e => e is TextChangedEvent);
     }
 
     [Fact]
@@ -1017,7 +1017,7 @@ public class VimEngineTests
 
         Assert.Equal("c\nd", engine.CurrentBuffer.Text.GetText());
         Assert.Equal(VimMode.Normal, engine.Mode);
-        Assert.Contains(events, e => e.Type == VimEventType.TextChanged);
+        Assert.Contains(events, e => e is TextChangedEvent);
     }
 
     [Fact]
@@ -1048,7 +1048,7 @@ public class VimEngineTests
         var events = engine.ProcessKey("Return");
 
         var evt = Assert.IsType<FormatDocumentRequestedEvent>(
-            events.Single(e => e.Type == VimEventType.FormatDocumentRequested));
+            events.Single(e => e is FormatDocumentRequestedEvent));
         Assert.Equal(1, evt.StartLine);
         Assert.Equal(2, evt.EndLine);
     }
@@ -1064,7 +1064,7 @@ public class VimEngineTests
         var events = engine.ProcessKey("Return");
 
         var evt = Assert.IsType<FormatDocumentRequestedEvent>(
-            events.Single(e => e.Type == VimEventType.FormatDocumentRequested));
+            events.Single(e => e is FormatDocumentRequestedEvent));
         Assert.Null(evt.StartLine);
         Assert.Null(evt.EndLine);
     }
@@ -1660,7 +1660,7 @@ public class VimEngineTests
     {
         var engine = CreateEngine("hello");
         var events = engine.ProcessKey("l", ctrl: true, shift: false, alt: false);
-        Assert.Contains(events, e => e.Type == VimEventType.StatusMessage);
+        Assert.Contains(events, e => e is StatusMessageEvent);
     }
 
     [Fact]
@@ -1668,7 +1668,7 @@ public class VimEngineTests
     {
         var engine = CreateEngine("hello");
         var events = engine.ProcessKey("]", ctrl: true, shift: false, alt: false);
-        Assert.Contains(events, e => e.Type == VimEventType.GoToDefinitionRequested);
+        Assert.Contains(events, e => e is GoToDefinitionRequestedEvent);
     }
 
     [Fact]
@@ -2005,7 +2005,7 @@ public class VimEngineTests
 
         var events = engine.ProcessKey("K");
 
-        Assert.Contains(events, e => e.Type == VimEventType.LspHoverRequested);
+        Assert.Contains(events, e => e is LspHoverRequestedEvent);
     }
 
     [Fact]
@@ -2020,7 +2020,7 @@ public class VimEngineTests
 
         Assert.Equal(1, engine.CurrentBuffer.Text.LineCount);
         Assert.Equal("line2", engine.CurrentBuffer.Text.GetLine(0));
-        Assert.DoesNotContain(events, e => e.Type == VimEventType.LspHoverRequested);
+        Assert.DoesNotContain(events, e => e is LspHoverRequestedEvent);
     }
 
     [Fact]
@@ -3071,7 +3071,7 @@ public class VimEngineTests
         Assert.Equal(@"\Vfoo", engine.SearchPattern);
         Assert.Equal(before, engine.Cursor); // cursor unchanged
         var changed = Assert.IsType<SearchResultChangedEvent>(
-            events.Single(e => e.Type == VimEventType.SearchResultChanged));
+            events.Single(e => e is SearchResultChangedEvent));
         Assert.Equal(@"\Vfoo", changed.Pattern);
         Assert.Equal(2, changed.MatchCount);
     }
@@ -3086,7 +3086,7 @@ public class VimEngineTests
 
         Assert.Equal("", engine.SearchPattern);
         var changed = Assert.IsType<SearchResultChangedEvent>(
-            events.Single(e => e.Type == VimEventType.SearchResultChanged));
+            events.Single(e => e is SearchResultChangedEvent));
         Assert.Equal(0, changed.MatchCount);
     }
 
@@ -3098,7 +3098,7 @@ public class VimEngineTests
 
         Assert.Equal(@"\Vzzz", engine.SearchPattern);
         var changed = Assert.IsType<SearchResultChangedEvent>(
-            events.Single(e => e.Type == VimEventType.SearchResultChanged));
+            events.Single(e => e is SearchResultChangedEvent));
         Assert.Equal(0, changed.MatchCount);
     }
 
@@ -3128,8 +3128,8 @@ public class VimEngineTests
 
         Assert.Equal("one", buffer.GetText());
         Assert.Equal(CursorPosition.Zero, engine.Cursor);
-        Assert.Contains(events, e => e.Type == VimEventType.TextChanged);
-        Assert.Contains(events, e => e.Type == VimEventType.CursorMoved);
+        Assert.Contains(events, e => e is TextChangedEvent);
+        Assert.Contains(events, e => e is CursorMovedEvent);
     }
 
     [Fact]
@@ -3195,7 +3195,7 @@ public class VimEngineTests
 
         Assert.Equal("one\ntwo\nthree", buffer.GetText());
         Assert.Empty(engine.CurrentBuffer.Folds.Folds);
-        Assert.Contains(events, e => e.Type == VimEventType.FoldsChanged);
+        Assert.Contains(events, e => e is FoldsChangedEvent);
     }
 
     [Fact]
@@ -3228,7 +3228,7 @@ public class VimEngineTests
     {
         var engine = CreateEngine("a\nb\nc");
         var events = ExCmd(engine, "set relativenumber");
-        Assert.Contains(events, e => e.Type == VimEventType.OptionsChanged);
+        Assert.Contains(events, e => e is OptionsChangedEvent);
     }
 
     [Fact]
@@ -3237,7 +3237,7 @@ public class VimEngineTests
         var engine = CreateEngine("a\nb\nc");
         ExCmd(engine, "set relativenumber");
         var events = ExCmd(engine, "set norelativenumber");
-        Assert.Contains(events, e => e.Type == VimEventType.OptionsChanged);
+        Assert.Contains(events, e => e is OptionsChangedEvent);
     }
 
     [Fact]
@@ -3245,7 +3245,7 @@ public class VimEngineTests
     {
         var engine = CreateEngine("a\nb\nc");
         var events = ExCmd(engine, "set number");
-        Assert.Contains(events, e => e.Type == VimEventType.OptionsChanged);
+        Assert.Contains(events, e => e is OptionsChangedEvent);
     }
 
     [Fact]
@@ -3255,7 +3255,7 @@ public class VimEngineTests
         ExCmd(engine, "set number");
         var events = ExCmd(engine, "set nonumber");
         Assert.False(engine.Options.Number);
-        Assert.Contains(events, e => e.Type == VimEventType.OptionsChanged);
+        Assert.Contains(events, e => e is OptionsChangedEvent);
     }
 
     // ── Ctrl+W window prefix tests ──────────────────────────────────────────
@@ -3265,7 +3265,7 @@ public class VimEngineTests
     {
         var engine = CreateEngine("hello");
         var e1 = engine.ProcessKey("w", ctrl: true);
-        Assert.DoesNotContain(e1, e => e.Type == VimEventType.WindowNavRequested);
+        Assert.DoesNotContain(e1, e => e is WindowNavRequestedEvent);
         var e2 = engine.ProcessKey("w");
         Assert.Contains(e2, e => e is WindowNavRequestedEvent { Dir: WindowNavDir.Next });
     }
@@ -3303,7 +3303,7 @@ public class VimEngineTests
         var engine = CreateEngine("hello");
         engine.ProcessKey("w", ctrl: true);
         var events = engine.ProcessKey("c");
-        Assert.Contains(events, e => e.Type == VimEventType.WindowCloseRequested);
+        Assert.Contains(events, e => e is WindowCloseRequestedEvent);
     }
 
     [Fact]
@@ -3331,9 +3331,9 @@ public class VimEngineTests
         engine.ProcessKey("w", ctrl: true);
         var events = engine.ProcessKey("Escape");
         Assert.DoesNotContain(events, e =>
-            e.Type is VimEventType.WindowNavRequested or
-                      VimEventType.WindowCloseRequested or
-                      VimEventType.SplitRequested);
+            e is WindowNavRequestedEvent or
+                      WindowCloseRequestedEvent or
+                      SplitRequestedEvent);
     }
 
     [Fact]
@@ -3352,8 +3352,8 @@ public class VimEngineTests
     {
         var engine = CreateEngine("hello");
         var events = ExCmd(engine, "q");
-        Assert.Contains(events, e => e.Type == VimEventType.WindowCloseRequested);
-        Assert.DoesNotContain(events, e => e.Type == VimEventType.QuitRequested);
+        Assert.Contains(events, e => e is WindowCloseRequestedEvent);
+        Assert.DoesNotContain(events, e => e is QuitRequestedEvent);
     }
 
     [Fact]
@@ -3764,7 +3764,7 @@ public class VimEngineTests
 
         var events = engine.ProcessKey("2");
 
-        Assert.DoesNotContain(events, e => e.Type == VimEventType.StatusMessage);
+        Assert.DoesNotContain(events, e => e is StatusMessageEvent);
     }
 
     // ─── Case conversion operators ───────────────────────────────────────────
@@ -4185,7 +4185,7 @@ public class VimEngineTests
             engine.CurrentBuffer.FilePath = tmpFile;
             var events = engine.ProcessKey("Z");
             // After first Z, should be incomplete (no quit yet)
-            Assert.DoesNotContain(events, e => e.Type == VimEventType.QuitRequested);
+            Assert.DoesNotContain(events, e => e is QuitRequestedEvent);
 
             engine.CurrentBuffer.Text.InsertChar(0, 0, 'x');   // ZZ (= :x) writes only a modified buffer
             events = engine.ProcessKey("Z");
@@ -4210,7 +4210,7 @@ public class VimEngineTests
         engine.CurrentBuffer.Text.InsertChar(0, 0, 'x');
         engine.ProcessKey("Z");
         var events = engine.ProcessKey("Z");
-        Assert.DoesNotContain(events, e => e.Type is VimEventType.QuitRequested or VimEventType.WindowCloseRequested);
+        Assert.DoesNotContain(events, e => e is QuitRequestedEvent or WindowCloseRequestedEvent);
         Assert.Contains(events, e => e is StatusMessageEvent { Message: var m } && m.Contains("E32"));
     }
 
@@ -4220,11 +4220,11 @@ public class VimEngineTests
         var engine = CreateEngine("hello");
         var events = engine.ProcessKey("Z");
         // After first Z, nothing should fire
-        Assert.DoesNotContain(events, e => e.Type == VimEventType.WindowCloseRequested);
+        Assert.DoesNotContain(events, e => e is WindowCloseRequestedEvent);
 
         events = engine.ProcessKey("Q");
         // ZQ should emit WindowCloseRequested with force=true
-        Assert.Contains(events, e => e.Type == VimEventType.WindowCloseRequested);
+        Assert.Contains(events, e => e is WindowCloseRequestedEvent);
         var closeEvent = events.OfType<WindowCloseRequestedEvent>().Single();
         Assert.True(closeEvent.Force);
     }
@@ -4236,8 +4236,8 @@ public class VimEngineTests
         engine.ProcessKey("Z");
         var events = engine.ProcessKey("X"); // not a valid Z command
         // Should not crash or emit quit/close; parser resets
-        Assert.DoesNotContain(events, e => e.Type == VimEventType.QuitRequested);
-        Assert.DoesNotContain(events, e => e.Type == VimEventType.WindowCloseRequested);
+        Assert.DoesNotContain(events, e => e is QuitRequestedEvent);
+        Assert.DoesNotContain(events, e => e is WindowCloseRequestedEvent);
         Assert.Equal(VimMode.Normal, engine.Mode);
     }
 
@@ -4359,7 +4359,7 @@ public class VimEngineTests
         var engine = CreateEngine("hello");
         engine.ProcessKey("@");
         var events = engine.ProcessKey("@");
-        Assert.Contains(events, e => e.Type == VimEventType.StatusMessage);
+        Assert.Contains(events, e => e is StatusMessageEvent);
         var msg = events.OfType<StatusMessageEvent>().FirstOrDefault();
         Assert.NotNull(msg);
         Assert.Contains("No previously used register", msg.Message);
@@ -4531,7 +4531,7 @@ public class VimEngineTests
         engine.ProcessKey("l");          // move to col 1
         engine.ProcessKey("l");          // move to col 2
         var events = engine.ProcessKey("g", ctrl: true);
-        Assert.Contains(events, e => e.Type == VimEventType.StatusMessage);
+        Assert.Contains(events, e => e is StatusMessageEvent);
         var msg = events.OfType<StatusMessageEvent>().Last().Message;
         Assert.Contains("line 2", msg);
         Assert.Contains("col 3", msg);
@@ -5443,7 +5443,7 @@ public class VimEngineTests
     {
         var engine = CreateEngine("hello");
         var events = engine.ExecuteExCommand("Gblame");
-        Assert.Contains(events, e => e.Type == VimEventType.GitBlameRequested);
+        Assert.Contains(events, e => e is GitBlameRequestedEvent);
         Assert.Equal("hello", engine.CurrentBuffer.Text.GetText());
     }
 
@@ -5455,7 +5455,7 @@ public class VimEngineTests
 
         var events = engine.ExecuteExCommand("Gblame");
 
-        Assert.Contains(events, e => e.Type == VimEventType.GitBlameRequested);
+        Assert.Contains(events, e => e is GitBlameRequestedEvent);
         Assert.Equal("hello", engine.CurrentBuffer.Text.GetText());
         Assert.Equal(VimMode.Insert, engine.Mode); // モードは変えない
     }
@@ -5468,7 +5468,7 @@ public class VimEngineTests
 
         var events = engine.ExecuteExCommand("Gblame");
 
-        Assert.Contains(events, e => e.Type == VimEventType.GitBlameRequested);
+        Assert.Contains(events, e => e is GitBlameRequestedEvent);
         Assert.Equal("hello", engine.CurrentBuffer.Text.GetText());
     }
 
@@ -5477,7 +5477,7 @@ public class VimEngineTests
     {
         var engine = CreateEngine("hello");
         var events = engine.ExecuteExCommand(":Gblame");
-        Assert.Contains(events, e => e.Type == VimEventType.GitBlameRequested);
+        Assert.Contains(events, e => e is GitBlameRequestedEvent);
     }
 
     [Fact]
@@ -5550,7 +5550,7 @@ public class VimEngineTests
         events = engine.ProcessKey("c");
 
         Assert.Equal("{\"a\": 1}", engine.CurrentBuffer.Text.GetText());
-        Assert.Contains(events, e => e.Type == VimEventType.StatusMessage);
+        Assert.Contains(events, e => e is StatusMessageEvent);
     }
 
     // ── BufWritePre / BufWritePost autocmds ──

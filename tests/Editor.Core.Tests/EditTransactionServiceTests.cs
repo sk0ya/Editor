@@ -16,7 +16,7 @@ public class EditTransactionServiceTests
         buffers.Current.Text.SetText("abc");
         var cursor = CursorPosition.Zero;
         var service = CreateService(buffers, () => cursor, value => cursor = value);
-        var events = new List<VimEvent> { VimEvent.CursorMoved(cursor) };
+        var events = new List<VimEvent> { new CursorMovedEvent(cursor) };
 
         var result = service.Execute(events, tx =>
         {
@@ -28,7 +28,7 @@ public class EditTransactionServiceTests
         Assert.True(result.TextChanged);
         Assert.Equal("repeat", result.RepeatMetadata);
         Assert.Equal("xabc", buffers.Current.Text.GetText());
-        Assert.Equal(new[] { VimEventType.TextChanged, VimEventType.CursorMoved }, events.Select(e => e.Type));
+        Assert.Equal(new[] { typeof(TextChangedEvent), typeof(CursorMovedEvent) }, events.Select(e => e.GetType()));
         Assert.NotNull(buffers.Current.Undo.Undo(buffers.Current.Text, cursor));
     }
 
@@ -77,7 +77,7 @@ public class EditTransactionServiceTests
         Func<CursorPosition> getCursor,
         Action<CursorPosition> setCursor) =>
         new(buffers, new MarkManager(), new SyntaxEngine(), getCursor, setCursor,
-            () => false, (events, message) => events.Add(VimEvent.StatusMessage(message)));
+            () => false, (events, message) => events.Add(new StatusMessageEvent(message)));
 }
 
 public class EditTransactionIntegrationTests
@@ -93,10 +93,10 @@ public class EditTransactionIntegrationTests
         engine.ProcessKey("Escape");
         engine.ProcessKey("u");
 
-        Assert.Equal(new[] { VimEventType.TextChanged, VimEventType.CursorMoved },
-            firstEvents.Select(e => e.Type));
-        Assert.Equal(new[] { VimEventType.TextChanged, VimEventType.CursorMoved },
-            secondEvents.Select(e => e.Type));
+        Assert.Equal(new[] { typeof(TextChangedEvent), typeof(CursorMovedEvent) },
+            firstEvents.Select(e => e.GetType()));
+        Assert.Equal(new[] { typeof(TextChangedEvent), typeof(CursorMovedEvent) },
+            secondEvents.Select(e => e.GetType()));
         Assert.Equal("", engine.CurrentBuffer.Text.GetText());
     }
 
@@ -109,8 +109,8 @@ public class EditTransactionIntegrationTests
         var events = engine.PasteText("XY");
         engine.ProcessKey("u");
 
-        Assert.Equal(new[] { VimEventType.TextChanged, VimEventType.CursorMoved },
-            events.Select(e => e.Type));
+        Assert.Equal(new[] { typeof(TextChangedEvent), typeof(CursorMovedEvent) },
+            events.Select(e => e.GetType()));
         Assert.Equal("abc", engine.CurrentBuffer.Text.GetText());
     }
 
@@ -125,8 +125,8 @@ public class EditTransactionIntegrationTests
         engine.ProcessKey("u");
 
         Assert.Equal(
-            new[] { VimEventType.StatusMessage, VimEventType.TextChanged, VimEventType.CursorMoved },
-            events.Select(e => e.Type));
+            new[] { typeof(StatusMessageEvent), typeof(TextChangedEvent), typeof(CursorMovedEvent) },
+            events.Select(e => e.GetType()));
         Assert.Equal("one\ntwo", engine.CurrentBuffer.Text.GetText());
     }
 
@@ -141,8 +141,8 @@ public class EditTransactionIntegrationTests
         var events = engine.ProcessKey("d");
         engine.ProcessKey("u");
 
-        Assert.Single(events, e => e.Type == VimEventType.TextChanged);
-        Assert.Single(events, e => e.Type == VimEventType.CursorMoved);
+        Assert.Single(events, e => e is TextChangedEvent);
+        Assert.Single(events, e => e is CursorMovedEvent);
         Assert.Equal("abcd", engine.CurrentBuffer.Text.GetText());
     }
 
@@ -155,8 +155,8 @@ public class EditTransactionIntegrationTests
 
         var events = engine.ApplyExternalText("after");
 
-        Assert.Equal(new[] { VimEventType.TextChanged, VimEventType.CursorMoved },
-            events.Select(e => e.Type));
+        Assert.Equal(new[] { typeof(TextChangedEvent), typeof(CursorMovedEvent) },
+            events.Select(e => e.GetType()));
         Assert.True(engine.CurrentBuffer.Text.IsModified);
         Assert.Equal(new[] { "before" }, engine.CurrentBuffer.Text.SavedLines);
 

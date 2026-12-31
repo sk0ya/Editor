@@ -30,7 +30,7 @@ public class TextChangeDeliveryTests
     {
         var cursor = CursorPosition.Zero;
         return new(buffers, new MarkManager(), new SyntaxEngine(), () => cursor, value => cursor = value,
-            () => false, (events, message) => events.Add(VimEvent.StatusMessage(message)));
+            () => false, (events, message) => events.Add(new StatusMessageEvent(message)));
     }
 
     [Fact]

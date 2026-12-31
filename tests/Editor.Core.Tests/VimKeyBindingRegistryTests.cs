@@ -13,13 +13,13 @@ public class VimKeyBindingRegistryTests
         var bindings = new VimKeyBindingRegistry();
         bindings.Register(
             new("test.noop-x", VimModeSet.Normal, "x"),
-            _ => [VimEvent.StatusMessage("custom")]);
+            _ => [new StatusMessageEvent("custom")]);
         var engine = CreateEngine("abc", bindings);
 
         var events = engine.ProcessKey("x");
 
         Assert.Equal("abc", engine.CurrentBuffer.Text.GetText());
-        Assert.Contains(events, e => e.Type == VimEventType.StatusMessage);
+        Assert.Contains(events, e => e is StatusMessageEvent);
     }
 
     [Fact]
@@ -49,7 +49,7 @@ public class VimKeyBindingRegistryTests
         var bindings = new VimKeyBindingRegistry();
         bindings.Register(
             new("test.insert-j", VimModeSet.Insert, "j"),
-            _ => [VimEvent.StatusMessage("handled")]);
+            _ => [new StatusMessageEvent("handled")]);
         var engine = CreateEngine("", bindings);
 
         engine.ProcessKey("j");
@@ -65,10 +65,10 @@ public class VimKeyBindingRegistryTests
     {
         var bindings = new VimKeyBindingRegistry();
         bindings.Register(new("test.binding", VimModeSet.Normal, "x"),
-            _ => [VimEvent.StatusMessage("first")]);
+            _ => [new StatusMessageEvent("first")]);
         var replacement = bindings.Register(
             new("test.binding", VimModeSet.Normal, "x"),
-            _ => [VimEvent.StatusMessage("second")],
+            _ => [new StatusMessageEvent("second")],
             RegistrationPolicy.Replace);
         var engine = CreateEngine("abc", bindings);
 
@@ -82,9 +82,9 @@ public class VimKeyBindingRegistryTests
     {
         var bindings = new VimKeyBindingRegistry();
         bindings.Register(new("test.first", VimModeSet.Normal, "x"),
-            _ => [VimEvent.StatusMessage("first")]);
+            _ => [new StatusMessageEvent("first")]);
         bindings.Register(new("test.second", VimModeSet.Normal, "x"),
-            _ => [VimEvent.StatusMessage("second")]);
+            _ => [new StatusMessageEvent("second")]);
         var engine = CreateEngine("abc", bindings);
 
         Assert.Equal("second",

@@ -598,14 +598,14 @@ internal sealed partial class VimEngineRuntime
         motions.Register("zd", (_, events) =>
         {
             CurrentBuffer.Folds.DeleteFold(_cursor.Line);
-            events.Add(VimEvent.FoldsChanged());
+            events.Add(new FoldsChangedEvent());
             ExitVisualMode(events);
             return false;
         });
         motions.Register("zD", (_, events) =>
         {
             CurrentBuffer.Folds.DeleteFoldsAt(_cursor.Line);
-            events.Add(VimEvent.FoldsChanged());
+            events.Add(new FoldsChangedEvent());
             ExitVisualMode(events);
             return false;
         });
@@ -614,13 +614,13 @@ internal sealed partial class VimEngineRuntime
         motions.Register("zn", (_, events) =>
         {
             _foldDisabled = true;
-            events.Add(VimEvent.FoldsChanged());
+            events.Add(new FoldsChangedEvent());
             return true;
         });
         motions.Register("zN", (_, events) =>
         {
             _foldDisabled = false;
-            events.Add(VimEvent.FoldsChanged());
+            events.Add(new FoldsChangedEvent());
             return true;
         });
         motions.Register("zf", (_, events) => CreateVisualFold(events));
@@ -629,7 +629,7 @@ internal sealed partial class VimEngineRuntime
     private static bool ChangeVisualFold(Action change, List<VimEvent> events)
     {
         change();
-        events.Add(VimEvent.FoldsChanged());
+        events.Add(new FoldsChangedEvent());
         return false;
     }
 
@@ -646,7 +646,7 @@ internal sealed partial class VimEngineRuntime
             int start = Math.Min(_selection.Value.Start.Line, _selection.Value.End.Line);
             int end = Math.Max(_selection.Value.Start.Line, _selection.Value.End.Line);
             if (end > start) CurrentBuffer.Folds.CreateFold(start, end);
-            events.Add(VimEvent.FoldsChanged());
+            events.Add(new FoldsChangedEvent());
             ExitVisualMode(events);
         }
         return false;
@@ -705,7 +705,7 @@ internal sealed partial class VimEngineRuntime
         commands.Register("?", (_, events) => EnterSearchMode(false, events));
         // ZZ = :x（変更があれば書いて、保存が済んでから閉じる）
         commands.Register("ZZ", (_, events) => ExecuteExCommand("x", events));
-        commands.Register("ZQ", (_, events) => events.Add(VimEvent.WindowCloseRequested(true)));
+        commands.Register("ZQ", (_, events) => events.Add(new WindowCloseRequestedEvent(true)));
     }
 
     private void RegisterMovementCommands(BuiltInNormalCommandDispatcher commands)
@@ -752,11 +752,11 @@ internal sealed partial class VimEngineRuntime
         });
         commands.Register("gt", (cmd, events) =>
         {
-            for (int i = 0; i < cmd.Count; i++) events.Add(VimEvent.NextTabRequested());
+            for (int i = 0; i < cmd.Count; i++) events.Add(new NextTabRequestedEvent());
         });
         commands.Register("gT", (cmd, events) =>
         {
-            for (int i = 0; i < cmd.Count; i++) events.Add(VimEvent.PrevTabRequested());
+            for (int i = 0; i < cmd.Count; i++) events.Add(new PrevTabRequestedEvent());
         });
         commands.Register("gv", (_, events) =>
         {
@@ -828,16 +828,16 @@ internal sealed partial class VimEngineRuntime
             (cmd, events) => _fileNavCommands.TryHandle(cmd.Motion!, _cursor, events));
         commands.Register("]s", (cmd, events) => NavigateSpellError(true, cmd.Count, events));
         commands.Register("[s", (cmd, events) => NavigateSpellError(false, cmd.Count, events));
-        commands.Register("]c", (_, events) => events.Add(VimEvent.HunkNavigateRequested(true)));
-        commands.Register("[c", (_, events) => events.Add(VimEvent.HunkNavigateRequested(false)));
+        commands.Register("]c", (_, events) => events.Add(new HunkNavigateRequestedEvent(true)));
+        commands.Register("[c", (_, events) => events.Add(new HunkNavigateRequestedEvent(false)));
         commands.Register("[m", (cmd, events) => MethodJump(false, false, cmd.Count, events));
         commands.Register("]m", (cmd, events) => MethodJump(true, false, cmd.Count, events));
         commands.Register("[M", (cmd, events) => MethodJump(false, true, cmd.Count, events));
         commands.Register("]M", (cmd, events) => MethodJump(true, true, cmd.Count, events));
         commands.Register(["[[", "]]", "[]", "][", "[{", "]}", "[(", "])"],
             ExecuteSectionOrBlockJump);
-        commands.Register("F2", (_, events) => events.Add(VimEvent.LspRenameRequested()));
-        commands.Register("K", (_, events) => events.Add(VimEvent.LspHoverRequested()));
+        commands.Register("F2", (_, events) => events.Add(new LspRenameRequestedEvent()));
+        commands.Register("K", (_, events) => events.Add(new LspHoverRequestedEvent()));
         commands.Register("+", (cmd, events) => MoveLineAndFirstNonBlank(cmd.Count, events));
         commands.Register("-", (cmd, events) => MoveLineAndFirstNonBlank(-cmd.Count, events));
         commands.Register("_", (cmd, events) =>
@@ -863,11 +863,11 @@ internal sealed partial class VimEngineRuntime
         commands.Register("*", (_, events) => _searchOps.SearchWordUnderCursor(_cursor, true, events));
         commands.Register("#", (_, events) => _searchOps.SearchWordUnderCursor(_cursor, false, events));
         commands.Register("zz", (_, events) =>
-            events.Add(VimEvent.ViewportAlignRequested(ViewportAlign.Center)));
+            events.Add(new ViewportAlignRequestedEvent(ViewportAlign.Center)));
         commands.Register("zt", (_, events) =>
-            events.Add(VimEvent.ViewportAlignRequested(ViewportAlign.Top)));
+            events.Add(new ViewportAlignRequestedEvent(ViewportAlign.Top)));
         commands.Register("zb", (_, events) =>
-            events.Add(VimEvent.ViewportAlignRequested(ViewportAlign.Bottom)));
+            events.Add(new ViewportAlignRequestedEvent(ViewportAlign.Bottom)));
         commands.Register("z=", (_, events) => ShowSpellSuggestions(events));
         commands.Register(
             ["za", "zo", "zc", "zM", "zR", "zf", "zj", "zk", "[z", "]z",
@@ -1065,7 +1065,7 @@ internal sealed partial class VimEngineRuntime
             EmitCmdLine(events);
         }
         EmitStatus(events, "");   // 打ちかけの q を消す
-        events.Add(VimEvent.CommandWindowRequested(kind, history, current));
+        events.Add(new CommandWindowRequestedEvent(kind, history, current));
     }
 
     /// <summary>The line chosen in the command-line window: run it as if typed after ':' / '/' / '?'.</summary>
@@ -1369,7 +1369,7 @@ internal sealed partial class VimEngineRuntime
             : Math.Max(0, lineLength - 1);
         _cursor = new CursorPosition(line, Math.Clamp(old.Column, 0, maxColumn));
         SetPreferredColumn(_cursor.Column);
-        return [VimEvent.TextChanged(), VimEvent.CursorMoved(_cursor)];
+        return [new TextChangedEvent(), new CursorMovedEvent(_cursor)];
     }
 
     // Move cursor to an arbitrary position (used for mouse click).
@@ -1393,7 +1393,7 @@ internal sealed partial class VimEngineRuntime
         _cursor = new CursorPosition(line, col);
         SetPreferredColumn(col);
 
-        var events = new List<VimEvent> { VimEvent.CursorMoved(_cursor) };
+        var events = new List<VimEvent> { new CursorMovedEvent(_cursor) };
         // ホストからの移動（定義へ・軌跡・Problems・アウトライン）。マウスで押せるのは見えている行だけなので、ここで開いても困らない。
         RevealCursorLine(events);
 
@@ -1405,7 +1405,7 @@ internal sealed partial class VimEngineRuntime
                 VimMode.VisualBlock => SelectionType.Block,
                 _ => SelectionType.Character,
             });
-            events.Add(VimEvent.SelectionChanged(_selection));
+            events.Add(new SelectionChangedEvent(_selection));
         }
 
         return events;
@@ -1534,18 +1534,18 @@ internal sealed partial class VimEngineRuntime
             is PendingInputState.ExpressionRegister or PendingInputState.Digraph;
         _pendingInput.Cancel();
         if (pendingInputHasPrompt)
-            events.Add(VimEvent.CommandLineChanged(""));
+            events.Add(new CommandLineChangedEvent(""));
         if (_selection != null)
         {
             _selection = null;
-            events.Add(VimEvent.SelectionChanged(null));
+            events.Add(new SelectionChangedEvent(null));
         }
 
         // If a command/search line is open, dismiss it so no stale ':' text lingers.
         if (_mode is VimMode.Command or VimMode.SearchForward or VimMode.SearchBackward)
         {
             _cmdLine = "";
-            events.Add(VimEvent.CommandLineChanged(""));
+            events.Add(new CommandLineChangedEvent(""));
         }
 
         _vimEnabled = enabled;
@@ -1733,7 +1733,7 @@ internal sealed partial class VimEngineRuntime
             {
                 // 打ちかけのキー（showcmd）は :messages に残さない
                 _statusMsg = _commandParser.Buffer;
-                events.Add(VimEvent.StatusMessage(_commandParser.Buffer));
+                events.Add(new StatusMessageEvent(_commandParser.Buffer));
             }
             return;
         }
@@ -1807,11 +1807,11 @@ internal sealed partial class VimEngineRuntime
             case "l":
                 _commandParser.Reset();
                 EmitStatus(events, "");
-                events.Add(VimEvent.CursorMoved(_cursor));
+                events.Add(new CursorMovedEvent(_cursor));
                 break;
             case "]":
                 _commandParser.Reset();
-                events.Add(VimEvent.GoToDefinitionRequested());
+                events.Add(new GoToDefinitionRequestedEvent());
                 break;
             case "6":
             case "^":
@@ -1838,15 +1838,15 @@ internal sealed partial class VimEngineRuntime
         var k = ctrl ? key.ToLower() : key;
         switch (k)
         {
-            case "w": events.Add(VimEvent.WindowNavRequested(WindowNavDir.Next)); break;
-            case "W": events.Add(VimEvent.WindowNavRequested(WindowNavDir.Prev)); break;
-            case "q": case "c": events.Add(VimEvent.WindowCloseRequested(false)); break;
-            case "v": events.Add(VimEvent.SplitRequested(true)); break;
-            case "s": events.Add(VimEvent.SplitRequested(false)); break;
-            case "h": events.Add(VimEvent.WindowNavRequested(WindowNavDir.Left)); break;
-            case "j": events.Add(VimEvent.WindowNavRequested(WindowNavDir.Down)); break;
-            case "k": events.Add(VimEvent.WindowNavRequested(WindowNavDir.Up)); break;
-            case "l": events.Add(VimEvent.WindowNavRequested(WindowNavDir.Right)); break;
+            case "w": events.Add(new WindowNavRequestedEvent(WindowNavDir.Next)); break;
+            case "W": events.Add(new WindowNavRequestedEvent(WindowNavDir.Prev)); break;
+            case "q": case "c": events.Add(new WindowCloseRequestedEvent(false)); break;
+            case "v": events.Add(new SplitRequestedEvent(true)); break;
+            case "s": events.Add(new SplitRequestedEvent(false)); break;
+            case "h": events.Add(new WindowNavRequestedEvent(WindowNavDir.Left)); break;
+            case "j": events.Add(new WindowNavRequestedEvent(WindowNavDir.Down)); break;
+            case "k": events.Add(new WindowNavRequestedEvent(WindowNavDir.Up)); break;
+            case "l": events.Add(new WindowNavRequestedEvent(WindowNavDir.Right)); break;
             default: EmitStatus(events, ""); break;
         }
     }
@@ -2268,7 +2268,7 @@ internal sealed partial class VimEngineRuntime
             if (key == "=")
             {
                 _pendingInput.Begin(new PendingInputState.ExpressionRegister(""));
-                events.Add(VimEvent.CommandLineChanged("="));
+                events.Add(new CommandLineChangedEvent("="));
                 return;
             }
             EmitStatus(events, "");
@@ -2283,11 +2283,11 @@ internal sealed partial class VimEngineRuntime
             {
                 case "Escape":
                     _pendingInput.Cancel();
-                    events.Add(VimEvent.CommandLineChanged(""));
+                    events.Add(new CommandLineChangedEvent(""));
                     return;
                 case "Return":
                     _pendingInput.Cancel();
-                    events.Add(VimEvent.CommandLineChanged(""));
+                    events.Add(new CommandLineChangedEvent(""));
                     var result = ExpressionEvaluator.Evaluate(expressionRegister.Expression);
                     if (result != null)
                     {
@@ -2300,14 +2300,14 @@ internal sealed partial class VimEngineRuntime
                         ? expressionRegister.Expression[..^1]
                         : "";
                     _pendingInput.Begin(new PendingInputState.ExpressionRegister(shortened));
-                    events.Add(VimEvent.CommandLineChanged("=" + shortened));
+                    events.Add(new CommandLineChangedEvent("=" + shortened));
                     return;
                 default:
                     if (key.Length == 1 && !ctrl)
                     {
                         var extended = expressionRegister.Expression + key;
                         _pendingInput.Begin(new PendingInputState.ExpressionRegister(extended));
-                        events.Add(VimEvent.CommandLineChanged("=" + extended));
+                        events.Add(new CommandLineChangedEvent("=" + extended));
                     }
                     return;
             }
@@ -2315,20 +2315,20 @@ internal sealed partial class VimEngineRuntime
 
         if (_pendingInput.Current is PendingInputState.Digraph digraph)
         {
-            if (key == "Escape") { _pendingInput.Cancel(); events.Add(VimEvent.CommandLineChanged("")); return; }
+            if (key == "Escape") { _pendingInput.Cancel(); events.Add(new CommandLineChangedEvent("")); return; }
             if (key.Length != 1) return; // ignore non-printable keys while in digraph input
             if (!digraph.FirstCharacter.HasValue)
             {
                 // Received first char — store it and prompt for second
                 _pendingInput.Begin(new PendingInputState.Digraph(key[0]));
-                events.Add(VimEvent.CommandLineChanged($"^K {key}"));
+                events.Add(new CommandLineChangedEvent($"^K {key}"));
             }
             else
             {
                 // Received second char — look up and insert
                 var digraphKey = new string([digraph.FirstCharacter.Value, key[0]]);
                 _pendingInput.Cancel();
-                events.Add(VimEvent.CommandLineChanged(""));
+                events.Add(new CommandLineChangedEvent(""));
                 var ch = DiGraphs.Lookup(digraphKey);
                 if (ch != null) { Snapshot(); InsertTextAtCursor(ch, events); }
                 else EmitStatus(events, $"Unknown digraph: {digraphKey}");
@@ -2429,7 +2429,7 @@ internal sealed partial class VimEngineRuntime
                     return;
                 case "k": // Ctrl+K {a}{b} = insert digraph
                     _pendingInput.Begin(new PendingInputState.Digraph(null));
-                    events.Add(VimEvent.CommandLineChanged("^K"));
+                    events.Add(new CommandLineChangedEvent("^K"));
                     return;
                 case ";": // Ctrl+; — insert current date (yyyy/MM/dd)
                     Snapshot();
@@ -2879,17 +2879,17 @@ internal sealed partial class VimEngineRuntime
     private void UpdatePlainSelection(CursorPosition caret, List<VimEvent> events)
     {
         _cursor = caret;
-        events.Add(VimEvent.CursorMoved(_cursor));
+        events.Add(new CursorMovedEvent(_cursor));
 
         if (PlainSelectionRange() is not { } range)
         {
             // Empty range — no characters selected.
-            if (_selection != null) { _selection = null; events.Add(VimEvent.SelectionChanged(null)); }
+            if (_selection != null) { _selection = null; events.Add(new SelectionChangedEvent(null)); }
             return;
         }
 
         _selection = new Selection(range.start, range.endCell, SelectionType.Character);
-        events.Add(VimEvent.SelectionChanged(_selection));
+        events.Add(new SelectionChangedEvent(_selection));
     }
 
     // The active plain selection as a normalized inclusive cell range [start, endCell],
@@ -2925,7 +2925,7 @@ internal sealed partial class VimEngineRuntime
         _plainSelActive = false;
         if (_selection == null) return;
         _selection = null;
-        events.Add(VimEvent.SelectionChanged(null));
+        events.Add(new SelectionChangedEvent(null));
     }
 
     // Deletes the active plain selection, leaving the caret at its start. Assumes
@@ -2935,7 +2935,7 @@ internal sealed partial class VimEngineRuntime
         if (PlainSelectionRange() is not { } range) return;
         _plainSelActive = false;
         _selection = null;
-        events.Add(VimEvent.SelectionChanged(null));
+        events.Add(new SelectionChangedEvent(null));
         var prevSuppress = _suppressSnapshot;
         _suppressSnapshot = true; // BeginPlainEdit already snapshotted this run
         _cursor = _clipboardOps.ExecuteDelete(range.start, range.endCell, false, events);
@@ -3380,7 +3380,7 @@ internal sealed partial class VimEngineRuntime
         {
             _completions = [];
             _completionIndex = -1;
-            events.Add(VimEvent.CommandCompletionChanged([], -1));
+            events.Add(new CommandCompletionChangedEvent([], -1));
         }
         if (key is not ("Up" or "Down") && !(ctrl && key is "p" or "n" or "P" or "N"))
             _cmdHistoryPrefix = null;
@@ -3436,7 +3436,7 @@ internal sealed partial class VimEngineRuntime
                 {
                     var dir = _bufferManager.Current.FilePath is { } fp ? System.IO.Path.GetDirectoryName(fp) : null;
                     var all = _exProcessor.GetCompletions(_cmdText[..CmdPos], dir);
-                    events.Add(VimEvent.CommandCompletionChanged(all, -1));
+                    events.Add(new CommandCompletionChangedEvent(all, -1));
                     return;
                 }
                 case "left":
@@ -3523,11 +3523,11 @@ internal sealed partial class VimEngineRuntime
             // Restore highlights for the previous confirmed pattern (or clear)
             if (!string.IsNullOrEmpty(_searchOps.Pattern) && _config.Options.HlSearch)
             {
-                events.Add(VimEvent.SearchChanged(_searchOps.Pattern, _searchOps.CountMatches(_searchOps.Pattern)));
+                events.Add(new SearchResultChangedEvent(_searchOps.Pattern, _searchOps.CountMatches(_searchOps.Pattern)));
             }
             else
             {
-                events.Add(VimEvent.SearchChanged("", 0));
+                events.Add(new SearchResultChangedEvent("", 0));
             }
         }
         ChangeMode(VimMode.Normal, events);
@@ -3542,7 +3542,7 @@ internal sealed partial class VimEngineRuntime
             if (isSearch)
             {
                 MoveCursor(_searchOps.PreSearchCursor, events);
-                events.Add(VimEvent.SearchChanged("", 0));
+                events.Add(new SearchResultChangedEvent("", 0));
             }
             ChangeMode(VimMode.Normal, events);
             EmitCmdLine(events);
@@ -3559,7 +3559,7 @@ internal sealed partial class VimEngineRuntime
             if (isSearch)
             {
                 MoveCursor(_searchOps.PreSearchCursor, events);
-                events.Add(VimEvent.SearchChanged("", 0));
+                events.Add(new SearchResultChangedEvent("", 0));
             }
             ChangeMode(VimMode.Normal, events);
         }
@@ -3717,7 +3717,7 @@ internal sealed partial class VimEngineRuntime
 
         _cmdLine = _completions[_completionIndex];
         EmitCmdLine(events);
-        events.Add(VimEvent.CommandCompletionChanged(_completions, _completionIndex));
+        events.Add(new CommandCompletionChangedEvent(_completions, _completionIndex));
     }
 
     private void ExecuteCommandLine(List<VimEvent> events)
@@ -3760,11 +3760,11 @@ internal sealed partial class VimEngineRuntime
         _searchOps.Offset = "";
         if (!string.IsNullOrEmpty(_searchOps.Pattern) && _config.Options.HlSearch)
         {
-            events.Add(VimEvent.SearchChanged(_searchOps.Pattern, _searchOps.CountMatches(_searchOps.Pattern)));
+            events.Add(new SearchResultChangedEvent(_searchOps.Pattern, _searchOps.CountMatches(_searchOps.Pattern)));
         }
         else
         {
-            events.Add(VimEvent.SearchChanged(_searchOps.Pattern, 0));
+            events.Add(new SearchResultChangedEvent(_searchOps.Pattern, 0));
         }
         return events;
     }
@@ -3843,7 +3843,7 @@ internal sealed partial class VimEngineRuntime
 
         _selection = null;
         ChangeMode(VimMode.Normal, events);
-        events.Add(VimEvent.SelectionChanged(null));
+        events.Add(new SelectionChangedEvent(null));
     }
 
     private void EnterCommandMode(List<VimEvent> events)
@@ -3859,7 +3859,7 @@ internal sealed partial class VimEngineRuntime
         int end = Math.Max(_visualStart.Line, _cursor.Line) + 1;
         _pendingInput.Cancel();
         _selection = null;
-        events.Add(VimEvent.SelectionChanged(null));
+        events.Add(new SelectionChangedEvent(null));
         _cmdLine = $"{start},{end}";
         ChangeMode(VimMode.Command, events);
         EmitCmdLine(events);
@@ -3899,7 +3899,7 @@ internal sealed partial class VimEngineRuntime
             _visualBlockLineEndStartColumn = 0;
         }
         _mode = newMode;
-        events.Add(VimEvent.ModeChanged(newMode));
+        events.Add(new ModeChangedEvent(newMode));
 
         bool wasInsertLike = oldMode is VimMode.Insert or VimMode.Replace;
         bool isInsertLike = newMode is VimMode.Insert or VimMode.Replace;
@@ -3917,7 +3917,7 @@ internal sealed partial class VimEngineRuntime
     private void RevealCursorLine(List<VimEvent> events)
     {
         if (CurrentBuffer.Folds.OpenFoldsHiding(_cursor.Line))
-            events.Add(VimEvent.FoldsChanged());
+            events.Add(new FoldsChangedEvent());
     }
 
     private void MoveCursor(CursorPosition pos, List<VimEvent> events)
@@ -3937,7 +3937,7 @@ internal sealed partial class VimEngineRuntime
             VimMode.VisualBlock => SelectionType.Block,
             _ => SelectionType.Character
         });
-        events.Add(VimEvent.SelectionChanged(_selection));
+        events.Add(new SelectionChangedEvent(_selection));
     }
 
     private static (int StartLine, int EndLine, int LeftColumn, int RightColumn) GetBlockBounds(Selection selection)
@@ -3986,7 +3986,7 @@ internal sealed partial class VimEngineRuntime
     private void BeginVisualBlockEdit(int startLine, int endLine, Dictionary<int, int> lineColumns, List<VimEvent> events)
     {
         _selection = null;
-        events.Add(VimEvent.SelectionChanged(null));
+        events.Add(new SelectionChangedEvent(null));
         var column = lineColumns.TryGetValue(startLine, out var startColumn) ? startColumn : 0;
         _blockInsertOps.Begin(startLine, endLine, column, lineColumns);
         _cursor = _bufferManager.Current.Text.ClampCursor(new CursorPosition(startLine, column), insertMode: true);
@@ -4008,7 +4008,7 @@ internal sealed partial class VimEngineRuntime
         EmitText(events);
 
         _selection = null;
-        events.Add(VimEvent.SelectionChanged(null));
+        events.Add(new SelectionChangedEvent(null));
         _blockInsertOps.Begin(startLine, endLine, _cursor.Column, BuildBlockEditColumns(startLine, endLine, leftColumn));
         EnterInsertMode(false, events);
     }
@@ -4204,7 +4204,7 @@ internal sealed partial class VimEngineRuntime
             _cursor = vbuf.Text.ClampCursor(state.Cursor);
             vbuf.Folds.Clear();
             EmitText(events);
-            events.Add(VimEvent.FoldsChanged());
+            events.Add(new FoldsChangedEvent());
             EmitStatus(events, "1 change undone");
         }
         else EmitStatus(events, "Already at oldest change");
@@ -4221,7 +4221,7 @@ internal sealed partial class VimEngineRuntime
             _cursor = vbuf.Text.ClampCursor(state.Cursor);
             vbuf.Folds.Clear();
             EmitText(events);
-            events.Add(VimEvent.FoldsChanged());
+            events.Add(new FoldsChangedEvent());
             EmitStatus(events, "1 change redone");
         }
         else EmitStatus(events, "Already at newest change");
@@ -4396,7 +4396,7 @@ internal sealed partial class VimEngineRuntime
         }
 
         // Tell the UI to scroll by delta lines.
-        events.Add(VimEvent.ScrollLinesRequested(delta));
+        events.Add(new ScrollLinesRequestedEvent(delta));
     }
 
     private CursorPosition ParagraphBackward()
@@ -4529,7 +4529,7 @@ internal sealed partial class VimEngineRuntime
         {
             if (err != null) EmitStatus(events, "E: " + err);
             else if (msg != null) EmitStatus(events, msg);
-            if (optChanged) events.Add(VimEvent.OptionsChanged());
+            if (optChanged) events.Add(new OptionsChangedEvent());
             return new ExResult(err == null);
         }
         if (_normalCmdExecutor.TryExecute(rest, events))
@@ -4558,7 +4558,7 @@ internal sealed partial class VimEngineRuntime
                 {
                     _cursor = CurrentBuffer.Text.ClampCursor(result.RestoredCursor ?? _cursor);
                     CurrentBuffer.Folds.Clear();
-                    events.Add(VimEvent.FoldsChanged());
+                    events.Add(new FoldsChangedEvent());
                 }
                 // :行番号 は移動先を CursorMoved で返すだけだった——表示のキャレットは動くがエンジンの位置は元のまま
                 // （続けて j を押すと元の行から動く）。Vim と同じくジャンプとして直前の位置 ' を置いて動かす。
@@ -4610,7 +4610,7 @@ internal sealed partial class VimEngineRuntime
         var (line, col, len) = s.Current;
         _cursor = new CursorPosition(line, col);
         EmitCursor(events);
-        events.Add(VimEvent.SelectionChanged(new Selection(
+        events.Add(new SelectionChangedEvent(new Selection(
             new CursorPosition(line, col), new CursorPosition(line, Math.Max(col, col + len - 1)), SelectionType.Character)));
         EmitStatus(events, $"replace with {s.ReplacementPreview} (y/n/a/q/l/^E/^Y)?");
     }
@@ -4620,8 +4620,8 @@ internal sealed partial class VimEngineRuntime
         var s = _substituteConfirm;
         if (s == null) { _pendingInput.Cancel(); return; }
 
-        if (ctrl && key is "e" or "E") { events.Add(VimEvent.ScrollLinesRequested(1)); return; }
-        if (ctrl && key is "y" or "Y") { events.Add(VimEvent.ScrollLinesRequested(-1)); return; }
+        if (ctrl && key is "e" or "E") { events.Add(new ScrollLinesRequestedEvent(1)); return; }
+        if (ctrl && key is "y" or "Y") { events.Add(new ScrollLinesRequestedEvent(-1)); return; }
         if (ctrl && key is "c" or "C" || key == "Escape" || key == "q") { FinishSubstituteConfirm(events); return; }
         if (ctrl) return;
 
@@ -4671,7 +4671,7 @@ internal sealed partial class VimEngineRuntime
         var s = _substituteConfirm;
         _substituteConfirm = null;
         _pendingInput.Cancel();
-        events.Add(VimEvent.SelectionChanged(null));
+        events.Add(new SelectionChangedEvent(null));
         if (s == null) return;
         if (s.LastChangedLine >= 0)
         {
@@ -4751,7 +4751,7 @@ internal sealed partial class VimEngineRuntime
         }
         var filePath = _bufferManager.Current.FilePath;
         if (filePath != null)
-            events.Add(VimEvent.OpenFileRequested(filePath));
+            events.Add(new OpenFileRequestedEvent(filePath));
         EmitText(events);
     }
 
@@ -4886,12 +4886,12 @@ internal sealed partial class VimEngineRuntime
                 AllowCursorAtEndOfLine: _mode is VimMode.Insert or VimMode.Replace || !_vimEnabled));
 
     // ─────────────── Event helpers ───────────────
-    private void EmitCursor(List<VimEvent> events) => events.Add(VimEvent.CursorMoved(_cursor));
-    private void EmitText(List<VimEvent> events) { _syntaxEngine.Invalidate(); events.Add(VimEvent.TextChanged()); events.Add(VimEvent.CursorMoved(_cursor)); }
+    private void EmitCursor(List<VimEvent> events) => events.Add(new CursorMovedEvent(_cursor));
+    private void EmitText(List<VimEvent> events) { _syntaxEngine.Invalidate(); events.Add(new TextChangedEvent()); events.Add(new CursorMovedEvent(_cursor)); }
     private void EmitStatus(List<VimEvent> events, string msg)
     {
         _statusMsg = msg;
-        events.Add(VimEvent.StatusMessage(msg));
+        events.Add(new StatusMessageEvent(msg));
         // :messages — モード表示（-- INSERT -- など）は残さない
         if (msg.Length > 0 && !msg.StartsWith("--", StringComparison.Ordinal) && !msg.StartsWith("replace with ", StringComparison.Ordinal))
             _exProcessor?.AddMessage(msg);
@@ -4904,11 +4904,11 @@ internal sealed partial class VimEngineRuntime
     private void EmitCmdLine(List<VimEvent> events)
     {
         var prefix = _mode switch { VimMode.Command => ":", VimMode.SearchForward => "/", VimMode.SearchBackward => "?", _ => "" };
-        events.Add(VimEvent.CommandLineChanged(prefix + _cmdLine, _mode is VimMode.Command or VimMode.SearchForward or VimMode.SearchBackward ? prefix.Length + CmdPos : -1));
+        events.Add(new CommandLineChangedEvent(prefix + _cmdLine, _mode is VimMode.Command or VimMode.SearchForward or VimMode.SearchBackward ? prefix.Length + CmdPos : -1));
         if (_mode == VimMode.Command)
-            events.Add(VimEvent.SubstitutePreviewChanged(_exProcessor.GetSubstitutePreview(_cmdLine, _cursor)));
+            events.Add(new SubstitutePreviewChangedEvent(_exProcessor.GetSubstitutePreview(_cmdLine, _cursor)));
         else
-            events.Add(VimEvent.SubstitutePreviewChanged(new Dictionary<int, string>()));
+            events.Add(new SubstitutePreviewChangedEvent(new Dictionary<int, string>()));
     }
 
     // Expose motion helpers for MotionEngine

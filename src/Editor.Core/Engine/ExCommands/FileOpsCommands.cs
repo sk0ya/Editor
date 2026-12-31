@@ -31,19 +31,19 @@ public class FileOpsCommands(
         {
             result = buf.HasUnsavedChanges
                 ? new ExResult(false, "E37: No write since last change (add ! to override)")
-                : new ExResult(true, null, VimEvent.WindowCloseRequested(false));
+                : new ExResult(true, null, new WindowCloseRequestedEvent(false));
             return true;
         }
         if (cmd is "q!" or "quit!")
         {
-            result = new ExResult(true, null, VimEvent.WindowCloseRequested(true));
+            result = new ExResult(true, null, new WindowCloseRequestedEvent(true));
             return true;
         }
 
         // :clo[se][!] — 分割だけを閉じる（最後の窓は閉じない）
         if (cmd is "clo" or "close" or "clo!" or "close!")
         {
-            result = new ExResult(true, null, VimEvent.WindowCommandRequested(WindowCommandKind.Close));
+            result = new ExResult(true, null, new WindowCommandRequestedEvent(WindowCommandKind.Close));
             return true;
         }
 
@@ -56,7 +56,7 @@ public class FileOpsCommands(
                 result = new ExResult(false, $"E162: No write since last change for buffer \"{name}\"");
                 return true;
             }
-            result = new ExResult(true, null, VimEvent.QuitRequested(force));
+            result = new ExResult(true, null, new QuitRequestedEvent(force));
             return true;
         }
 
@@ -66,7 +66,7 @@ public class FileOpsCommands(
             var events = new List<VimEvent>();
             var error = SaveAll(events);
             if (error != null) { result = new ExResult(false, error); return true; }
-            events.Add(VimEvent.QuitRequested(cmd.EndsWith('!'), afterWrite: true));
+            events.Add(new QuitRequestedEvent(cmd.EndsWith('!'), AfterWrite: true));
             result = new ExResult(true) { Events = events };
             return true;
         }
@@ -97,7 +97,7 @@ public class FileOpsCommands(
                 result = error != null ? new ExResult(false, error) : new ExResult(true);
                 return true;
             }
-            result = new ExResult(true, null, VimEvent.NewTabRequested(null));
+            result = new ExResult(true, null, new NewTabRequestedEvent(null));
             return true;
         }
 
@@ -140,7 +140,7 @@ public class FileOpsCommands(
                     result = new ExResult(false, "No write since last change (add ! to override)");
                     return true;
                 }
-                result = new ExResult(true, null, VimEvent.ReloadFileRequested(bang));
+                result = new ExResult(true, null, new ReloadFileRequestedEvent(bang));
                 return true;
             }
 
@@ -151,7 +151,7 @@ public class FileOpsCommands(
                 result = new ExResult(false, "No write since last change (add ! to override)");
                 return true;
             }
-            result = new ExResult(true, null, VimEvent.OpenFileRequested(Resolve(rest)));
+            result = new ExResult(true, null, new OpenFileRequestedEvent(Resolve(rest)));
             return true;
         }
 
@@ -179,7 +179,7 @@ public class FileOpsCommands(
             var (s, e) = RangeOrAll(range, cursor, out var err);
             if (err != null) { result = new ExResult(false, err); return true; }
             var input = string.Join("\n", buf.Text.GetLines(s, e)) + "\n";
-            result = new ExResult(true, null, VimEvent.ShellCommandRequested(new ShellCommandRequest(
+            result = new ExResult(true, null, new ShellCommandRequestedEvent(new ShellCommandRequest(
                 shell, ShellCommandMode.Write, s, e, input, buf.Text.Version, workingDirectory?.Invoke(), buf.Id)));
             return true;
         }
@@ -210,7 +210,7 @@ public class FileOpsCommands(
                     result = new ExResult(false, $"E13: File exists (add ! to override): {arg}");
                     return true;
                 }
-                result = new ExResult(true, null, VimEvent.SaveRequested(path));
+                result = new ExResult(true, null, new SaveRequestedEvent(path));
                 return true;
             case "wq" or "x" or "xit" or "exit":
             {
@@ -221,9 +221,9 @@ public class FileOpsCommands(
                 {
                     if (buf.IsBinary) { result = new ExResult(false, "E21: Cannot write a binary file (read-only)"); return true; }
                     if (path == null && buf.FilePath == null) { result = new ExResult(false, "E32: No file name"); return true; }
-                    events.Add(VimEvent.SaveRequested(path ?? buf.FilePath));
+                    events.Add(new SaveRequestedEvent(path ?? buf.FilePath));
                 }
-                events.Add(VimEvent.WindowCloseRequested(bang, afterWrite: write));
+                events.Add(new WindowCloseRequestedEvent(bang, AfterWrite: write));
                 result = new ExResult(true) { Events = events };
                 return true;
             }
@@ -285,10 +285,10 @@ public class FileOpsCommands(
         if (string.IsNullOrWhiteSpace(targetPath))
         {
             // Delegate unnamed-buffer saves to UI so it can prompt with SaveFileDialog.
-            result = new ExResult(true, null, VimEvent.SaveRequested(null));
+            result = new ExResult(true, null, new SaveRequestedEvent(null));
             return true;
         }
-        result = new ExResult(true, $"\"{targetPath}\" written", VimEvent.SaveRequested(targetPath));
+        result = new ExResult(true, $"\"{targetPath}\" written", new SaveRequestedEvent(targetPath));
         return true;
     }
 
@@ -304,7 +304,7 @@ public class FileOpsCommands(
             if (!b.HasUnsavedChanges || b.IsBinary) continue;
             if (ReferenceEquals(b, bufferManager.Current))
             {
-                events.Add(VimEvent.SaveRequested(b.FilePath));
+                events.Add(new SaveRequestedEvent(b.FilePath));
                 continue;
             }
             if (b.FilePath == null) return $"E141: No file name for buffer {b.Id}";
@@ -349,7 +349,7 @@ public class FileOpsCommands(
         {
             var shell = arg[1..].Trim();
             if (shell.Length == 0) { result = new ExResult(false, "E471: Argument required"); return true; }
-            result = new ExResult(true, null, VimEvent.ShellCommandRequested(new ShellCommandRequest(
+            result = new ExResult(true, null, new ShellCommandRequestedEvent(new ShellCommandRequest(
                 shell, ShellCommandMode.Read, after, after, null, buf.Text.Version, workingDirectory?.Invoke(), buf.Id)));
             return true;
         }

@@ -66,7 +66,7 @@ public sealed class NormalCommandExecutor(
         var cursor = getCursor();
         if (!exProcessor.TryResolveRange(range, cursor, out var startLine, out var endLine, out var rangeError))
         {
-            events.Add(VimEvent.StatusMessage("E: " + rangeError));
+            events.Add(new StatusMessageEvent("E: " + rangeError));
             return true;
         }
         startLine = Math.Clamp(startLine, 0, buf.LineCount - 1);
@@ -96,7 +96,7 @@ public sealed class NormalCommandExecutor(
                     processStroke(stroke, innerEvents, !ignoreMapping);
                     if (!anyChange)
                         foreach (var ev in innerEvents)
-                            if (ev.Type == VimEventType.TextChanged) { anyChange = true; break; }
+                            if (ev is TextChangedEvent) { anyChange = true; break; }
                 }
 
                 // Implicitly exit Insert/Visual mode after command sequence (like Vim does)

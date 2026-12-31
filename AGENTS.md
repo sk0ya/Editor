@@ -51,8 +51,7 @@ The Vim engine is driven by `VimEngine.ProcessKey(string key, bool ctrl, bool sh
 
 **Config:** `VimConfig` loads `.vimrc`/`_vimrc` from home or the project directory on startup. It parses `set` options via `VimOptions` (30+ toggles and key=value settings like `tabstop=4`) and registers normal/insert/visual remaps (`nmap`, `imap`, `vmap`, `nnoremap`, etc.).
 
-**VimEventType enum** (all values — needed when adding new events or handling them in `VimEditorControl`):
-`ModeChanged`, `TextChanged`, `CursorMoved`, `SelectionChanged`, `SaveRequested`, `QuitRequested`, `OpenFileRequested`, `NewTabRequested`, `SplitRequested`, `NextTabRequested`, `PrevTabRequested`, `CloseTabRequested`, `ViewportAlignRequested`, `StatusMessage`, `SearchResultChanged`, `CommandLineChanged`
+**Events**: `VimEngine.ProcessKey()` returns `VimEvent`s — one record per thing the host must do or redraw (`src/Editor.Core/Models/VimEvent.cs`). The type is the discriminator; there is no enum and no factory. Events a host subscribes to on `VimEditorControl` carry the same record where the payload is the same (`SplitRequested` → `SplitRequestedEvent`).
 
 ### Editor.Controls (net9.0-windows, WPF)
 
@@ -72,8 +71,8 @@ Reusable implementations a host can inject: the Git service, the LSP process/cli
 
 1. **Normal mode motion** — add a case to `MotionEngine.Calculate(string, CursorPosition, int)` and handle the resulting `Motion` in `VimEngine.ExecuteNormalCommand`.
 2. **Normal mode action** — add a `case "x":` branch directly in `VimEngine.ExecuteNormalCommand`.
-3. **Ex command** — add a branch in `ExCommandProcessor.Execute`. Return `new ExResult(true, null, VimEvent.XxxRequested(...))` to communicate with the host app.
-4. **New VimEvent type** — add to the `VimEventType` enum in `VimEvent.cs`, add a factory method and record subclass, then handle it in `VimEditorControl.ProcessVimEvents`.
+3. **Ex command** — add a branch in `ExCommandProcessor.Execute`. Return `new ExResult(true, null, new XxxRequestedEvent(...))` to communicate with the host app.
+4. **New VimEvent type** — add a `record …Event(...) : VimEvent` to `VimEvent.cs`, emit it with `new …Event(...)`, and handle it in `VimEditorControl.ProcessVimEvents`.
 
 ## LSP (Language Server Protocol)
 
@@ -145,4 +144,4 @@ Pasting into a `.md`/`.markdown` file while the system clipboard holds an **imag
 
 Tests live in `tests/Editor.Core.Tests/`. Key files: `VimEngineTests.cs` (core vim ops), `TextBufferTests.cs` (buffer mutations), `ExCommandProcessorTests.cs` (`:` commands), `MarkdownEditAssistTests.cs` (edit assists).
 
-Test naming convention: `Subject_Behavior()` (e.g. `DD_DeletesLine`). Engine tests use a `CreateEngine(string text, VimConfig? config = null)` factory helper that returns a configured `VimEngine` with the given initial text. Assertions check `engine.Mode`, `engine.Cursor`, `engine.CurrentBuffer.GetText()`, and event lists via `events.Any(e => e.Type == VimEventType.X)`.
+Test naming convention: `Subject_Behavior()` (e.g. `DD_DeletesLine`). Engine tests use a `CreateEngine(string text, VimConfig? config = null)` factory helper that returns a configured `VimEngine` with the given initial text. Assertions check `engine.Mode`, `engine.Cursor`, `engine.CurrentBuffer.GetText()`, and event lists via `events.Any(e => e is XxxEvent)`.

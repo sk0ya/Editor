@@ -131,10 +131,10 @@ internal sealed class LinkedEditingController(
             {
                 var moved = caret with { Column = Math.Max(0, caret.Column + update.CaretShift) };
                 setCursor(moved);
-                events.Add(VimEvent.CursorMoved(moved));
+                events.Add(new CursorMovedEvent(moved));
             }
-            if (!events.Any(e => e.Type == VimEventType.TextChanged))
-                events.Add(VimEvent.TextChanged());
+            if (!events.Any(e => e is TextChangedEvent))
+                events.Add(new TextChangedEvent());
         }
 
         _sessionBuffer = buffer;

@@ -87,7 +87,7 @@ public class LspExCommandTests
         var result = processor.Execute(command, CursorPosition.Zero);
 
         Assert.True(result.Success);
-        Assert.Equal(VimEventType.CodeActionRequested, result.Event?.Type);
+        Assert.IsType<CodeActionRequestedEvent>(result.Event);
     }
 
     [Theory]
@@ -100,7 +100,7 @@ public class LspExCommandTests
         var result = processor.Execute(command, CursorPosition.Zero);
 
         Assert.True(result.Success);
-        Assert.Equal(VimEventType.QuickFixRequested, result.Event?.Type);
+        Assert.IsType<QuickFixRequestedEvent>(result.Event);
     }
 
     [Fact]
@@ -122,7 +122,7 @@ public class LspExCommandTests
         var handled = new Editor.Core.Engine.Commands.LspTriggerCommands().TryHandle("gA", events);
 
         Assert.True(handled);
-        Assert.Equal(VimEventType.FixAllRequested, Assert.Single(events).Type);
+        Assert.IsType<FixAllRequestedEvent>(Assert.Single(events));
     }
 
     [Fact]
@@ -133,7 +133,7 @@ public class LspExCommandTests
         var result = processor.Execute("FixAll", CursorPosition.Zero);
 
         Assert.True(result.Success);
-        Assert.Equal(VimEventType.FixAllRequested, result.Event?.Type);
+        Assert.IsType<FixAllRequestedEvent>(result.Event);
     }
 
     [Fact]

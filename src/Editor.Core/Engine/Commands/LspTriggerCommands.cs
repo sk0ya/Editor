@@ -13,31 +13,31 @@ public class LspTriggerCommands
         switch (cmd)
         {
             case "gd":
-                events.Add(VimEvent.GoToDefinitionRequested());
+                events.Add(new GoToDefinitionRequestedEvent());
                 return true;
             case "gI":
-                events.Add(VimEvent.GoToImplementationRequested());
+                events.Add(new GoToImplementationRequestedEvent());
                 return true;
             case "gY":
-                events.Add(VimEvent.GoToTypeDefinitionRequested());
+                events.Add(new GoToTypeDefinitionRequestedEvent());
                 return true;
             case "gD":
-                events.Add(VimEvent.GoToDeclarationRequested());
+                events.Add(new GoToDeclarationRequestedEvent());
                 return true;
             case "gr":
-                events.Add(VimEvent.FindReferencesRequested());
+                events.Add(new FindReferencesRequestedEvent());
                 return true;
             case "ga":
-                events.Add(VimEvent.CodeActionRequested());
+                events.Add(new CodeActionRequestedEvent());
                 return true;
             case "gA":
-                events.Add(VimEvent.FixAllRequested());
+                events.Add(new FixAllRequestedEvent());
                 return true;
             case "gch":
-                events.Add(VimEvent.CallHierarchyRequested());
+                events.Add(new CallHierarchyRequestedEvent());
                 return true;
             case "gct":
-                events.Add(VimEvent.TypeHierarchyRequested());
+                events.Add(new TypeHierarchyRequestedEvent());
                 return true;
             default:
                 return false;

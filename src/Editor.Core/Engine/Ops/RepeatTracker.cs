@@ -116,8 +116,8 @@ public sealed class RepeatTracker(
 
         if (currentMode == VimMode.Normal)
         {
-            if (wasInsert || (wasVisual && events.Any(e => e.Type == VimEventType.TextChanged)) ||
-                (IsCommandLineMode(modeBefore) && events.Any(e => e.Type == VimEventType.TextChanged)))
+            if (wasInsert || (wasVisual && events.Any(e => e is TextChangedEvent)) ||
+                (IsCommandLineMode(modeBefore) && events.Any(e => e is TextChangedEvent)))
             {
                 SetRepeatChange([.. _pendingVisualRepeatKeys]);
             }

@@ -51,11 +51,11 @@ public class VimEnginePendingInputTests
         var finishEvents = engine.ProcessKey("Return");
 
         Assert.Collection(beginEvents,
-            e => Assert.Equal(VimEventType.CommandLineChanged, e.Type));
+            e => Assert.IsType<CommandLineChangedEvent>(e));
         Assert.Collection(inputEvents,
-            e => Assert.Equal(VimEventType.CommandLineChanged, e.Type));
-        Assert.Equal(new[] { VimEventType.CommandLineChanged, VimEventType.TextChanged, VimEventType.CursorMoved },
-            finishEvents.Select(e => e.Type));
+            e => Assert.IsType<CommandLineChangedEvent>(e));
+        Assert.Equal(new[] { typeof(CommandLineChangedEvent), typeof(TextChangedEvent), typeof(CursorMovedEvent) },
+            finishEvents.Select(e => e.GetType()));
         Assert.Equal("value:1", engine.CurrentBuffer.Text.GetText());
         Assert.IsType<PendingInputState.None>(engine.PendingInput);
     }
@@ -74,7 +74,7 @@ public class VimEnginePendingInputTests
         Assert.Equal("unchanged", engine.CurrentBuffer.Text.GetText());
         Assert.IsType<PendingInputState.None>(engine.PendingInput);
         Assert.Collection(events,
-            e => Assert.Equal(VimEventType.CommandLineChanged, e.Type));
+            e => Assert.IsType<CommandLineChangedEvent>(e));
     }
 
     [Theory]

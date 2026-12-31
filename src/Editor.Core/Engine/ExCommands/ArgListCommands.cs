@@ -9,7 +9,7 @@ namespace Editor.Core.Engine.ExCommands;
 
 /// <summary>
 /// 引数リスト（開くファイルの並び）：:args :next :prev :first :last :argument :argadd :argdelete :wnext :argdo。
-/// ファイルを開くのは <see cref="VimEvent.OpenFileRequested"/> でホストへ頼む。
+/// ファイルを開くのは <see cref="OpenFileRequestedEvent"/> でホストへ頼む。
 /// </summary>
 public class ArgListCommands(BufferManager bufferManager, Func<IEditorWorkbench?> workbench, Func<string?> workingDirectory)
 {
@@ -84,14 +84,14 @@ public class ArgListCommands(BufferManager bufferManager, Func<IEditorWorkbench?
                     return true;
                 }
                 if (_index + count >= _args.Count) { result = new ExResult(false, "E165: Cannot go beyond last file"); return true; }
-                if (verb.StartsWith('w')) events.Add(VimEvent.SaveRequested(bufferManager.Current.FilePath));
+                if (verb.StartsWith('w')) events.Add(new SaveRequestedEvent(bufferManager.Current.FilePath));
                 _index += count;
                 result = Open(events);
                 return true;
             case "Next" or "N" or "previous" or "prev" or "wNext" or "wN" or "wprevious" or "wp":
                 if (!Require(out result)) return true;
                 if (_index - count < 0) { result = new ExResult(false, "E164: Cannot go before first file"); return true; }
-                if (verb.StartsWith('w')) events.Add(VimEvent.SaveRequested(bufferManager.Current.FilePath));
+                if (verb.StartsWith('w')) events.Add(new SaveRequestedEvent(bufferManager.Current.FilePath));
                 _index -= count;
                 result = Open(events);
                 return true;
@@ -118,7 +118,7 @@ public class ArgListCommands(BufferManager bufferManager, Func<IEditorWorkbench?
 
     private ExResult Open(List<VimEvent> events)
     {
-        events.Add(VimEvent.OpenFileRequested(_args[_index]));
+        events.Add(new OpenFileRequestedEvent(_args[_index]));
         return new ExResult(true, $"\"{_args[_index]}\" ({_index + 1} of {_args.Count})") { Events = events };
     }
 
@@ -159,7 +159,7 @@ public class ArgListCommands(BufferManager bufferManager, Func<IEditorWorkbench?
         }
         _index = _args.Count - 1;
         var current = bufferManager.Current.FilePath;
-        return new ExResult(true, null, current != null ? VimEvent.OpenFileRequested(current) : null, TextModified: true);
+        return new ExResult(true, null, current != null ? new OpenFileRequestedEvent(current) : null, TextModified: true);
     }
 
     /// <summary>ファイル名の並びを、作業フォルダーを基点に * ? ** を展開して絶対パスにする。</summary>

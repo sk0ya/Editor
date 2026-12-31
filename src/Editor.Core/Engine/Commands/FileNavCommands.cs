@@ -21,7 +21,7 @@ public class FileNavCommands(BufferManager bufferManager)
                 if (!string.IsNullOrEmpty(path))
                 {
                     path = ResolveRelativeToCurrentFile(path);
-                    events.Add(VimEvent.OpenFileRequested(path));
+                    events.Add(new OpenFileRequestedEvent(path));
                 }
                 return true;
             }
@@ -35,12 +35,12 @@ public class FileNavCommands(BufferManager bufferManager)
                         token.StartsWith("https://", StringComparison.OrdinalIgnoreCase) ||
                         token.StartsWith("ftp://", StringComparison.OrdinalIgnoreCase))
                     {
-                        events.Add(VimEvent.OpenUrlRequested(token));
+                        events.Add(new OpenUrlRequestedEvent(token));
                     }
                     else
                     {
                         token = ResolveRelativeToCurrentFile(token);
-                        events.Add(VimEvent.OpenFileRequested(token));
+                        events.Add(new OpenFileRequestedEvent(token));
                     }
                 }
                 return true;

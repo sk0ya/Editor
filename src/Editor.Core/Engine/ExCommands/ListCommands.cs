@@ -28,7 +28,7 @@ public static class ListCommands
                 int close = arg.IndexOf(arg[0], 1);
                 pattern = close > 0 ? arg[1..close] : arg[1..];
             }
-            result = new ExResult(true, null, VimEvent.ListCommandRequested(true, ListCommandKind.Grep, 1, pattern));
+            result = new ExResult(true, null, new ListCommandRequestedEvent(true, ListCommandKind.Grep, 1, pattern));
             return true;
         }
 
@@ -56,16 +56,16 @@ public static class ListCommands
         if (kind is ListCommandKind.Do or ListCommandKind.FileDo)
         {
             if (arg2.Length == 0) { result = new ExResult(false, "E471: Argument required"); return true; }
-            result = new ExResult(true, null, VimEvent.ListCommandRequested(location, kind.Value, 1, arg2));
+            result = new ExResult(true, null, new ListCommandRequestedEvent(location, kind.Value, 1, arg2));
             return true;
         }
         // :cfirst N / :clast N は N 番目へ
         if (kind is ListCommandKind.First or ListCommandKind.Last && int.TryParse(arg2, out var nth) && nth > 0)
         {
-            result = new ExResult(true, null, location ? VimEvent.LocationListGoto(nth - 1) : VimEvent.QuickfixGoto(nth - 1));
+            result = new ExResult(true, null, location ? new LocationListGotoEvent(nth - 1) : new QuickfixGotoEvent(nth - 1));
             return true;
         }
-        result = new ExResult(true, null, VimEvent.ListCommandRequested(location, kind.Value, count));
+        result = new ExResult(true, null, new ListCommandRequestedEvent(location, kind.Value, count));
         return true;
     }
 }

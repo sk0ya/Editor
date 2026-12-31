@@ -466,7 +466,7 @@ public class VimEngineFoldTests
         var events = engine.ProcessKey("za");
 
         Assert.True(engine.CurrentBuffer.Folds.Folds[0].IsClosed);
-        Assert.Contains(events, e => e.Type == VimEventType.FoldsChanged);
+        Assert.Contains(events, e => e is FoldsChangedEvent);
     }
 
     [Fact]
@@ -490,7 +490,7 @@ public class VimEngineFoldTests
         var events = engine.ProcessKey("zc");
 
         Assert.True(engine.CurrentBuffer.Folds.Folds[0].IsClosed);
-        Assert.Contains(events, e => e.Type == VimEventType.FoldsChanged);
+        Assert.Contains(events, e => e is FoldsChangedEvent);
     }
 
     [Fact]
@@ -503,7 +503,7 @@ public class VimEngineFoldTests
         var events = engine.ProcessKey("zo");
 
         Assert.False(engine.CurrentBuffer.Folds.Folds[0].IsClosed);
-        Assert.Contains(events, e => e.Type == VimEventType.FoldsChanged);
+        Assert.Contains(events, e => e is FoldsChangedEvent);
     }
 
     [Fact]
@@ -516,7 +516,7 @@ public class VimEngineFoldTests
         var events = engine.ProcessKey("M");
 
         Assert.All(engine.CurrentBuffer.Folds.Folds, f => Assert.True(f.IsClosed));
-        Assert.Contains(events, e => e.Type == VimEventType.FoldsChanged);
+        Assert.Contains(events, e => e is FoldsChangedEvent);
     }
 
     [Fact]
@@ -530,7 +530,7 @@ public class VimEngineFoldTests
         var events = engine.ProcessKey("R");
 
         Assert.All(engine.CurrentBuffer.Folds.Folds, f => Assert.False(f.IsClosed));
-        Assert.Contains(events, e => e.Type == VimEventType.FoldsChanged);
+        Assert.Contains(events, e => e is FoldsChangedEvent);
     }
 
     [Fact]
@@ -549,7 +549,7 @@ public class VimEngineFoldTests
         Assert.Single(engine.CurrentBuffer.Folds.Folds);
         Assert.Equal(2, engine.CurrentBuffer.Folds.Folds[0].StartLine);
         Assert.Equal(4, engine.CurrentBuffer.Folds.Folds[0].EndLine);
-        Assert.Contains(events, e => e.Type == VimEventType.FoldsChanged);
+        Assert.Contains(events, e => e is FoldsChangedEvent);
     }
 
     // ── fold-aware cursor movement ────────────────────────────────────────────
